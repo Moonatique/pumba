@@ -1,0 +1,26 @@
+# Initial deployment on the VPS that already has the packaged runtime image.
+services:
+  pumba:
+    image: ${PUMBA_IMAGE:-timon-dokploy:0.1.13-ee51afda5e1e}
+    pull_policy: never
+    restart: unless-stopped
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "127.0.0.1:${PUMBA_WEB_PORT:-13111}:3110"
+    volumes:
+      - pumba_data:/home/timon/.timon
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl -fsS --max-time 3 -o /dev/null http://127.0.0.1:3010/api/health && curl -fsS --max-time 3 -o /dev/null http://127.0.0.1:3110/
+      interval: 10s
+      timeout: 8s
+      start_period: 45s
+      retries: 5
+
+volumes:
+  pumba_data:
