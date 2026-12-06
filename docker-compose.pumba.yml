@@ -9,8 +9,11 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    environment:
+      CODEX_HOME: /home/timon/.timon/pumba-runtime/codex
     ports:
       - "127.0.0.1:${PUMBA_WEB_PORT:-13111}:3110"
+      - "127.0.0.1:${PUMBA_DAEMON_PORT:-13010}:3010"
     volumes:
       - pumba_data:/home/timon/.timon
     healthcheck:
