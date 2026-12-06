@@ -2385,9 +2385,6 @@
     "count": "에이전트 {total}개 중 {count}개",
     "empty": "다른 에이전트가 없습니다.",
     "noMatch": "일치하는 에이전트가 없습니다.",
-    "apply": "적용",
-    "applying": "적용하는 중…",
-    "saved": "오케스트레이션이 업데이트되었습니다",
     "denied": "데몬이 변경을 거부했습니다: {reason}",
     "failed": "목록을 업데이트할 수 없습니다: {reason}",
     "reasonUnknown": "이유 없음"

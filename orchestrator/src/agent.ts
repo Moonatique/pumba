@@ -1411,7 +1411,7 @@ function backendContextBlock(backend: Backend, model: string | null, mode?: stri
       + "command and every tool yourself, without ever asking for permission.",
     judged: "- **Permissions** (`auto`): your CLI's classifier is the judge. It runs what it deems safe (edits in your "
       + "project are pre-allowed) and sends Timon what it finds doubtful, which Timon never approves on its own: "
-      + `the user gets an Allow/Deny card, ${nobodyWatching} A write outside your project gets the same card.`,
+      + `the user gets an Allow/Deny card, ${nobodyWatching}`,
     edits: "- **Permissions** (`acceptEdits`): file edits in your project go through without asking. Every other "
       + "tool use not pre-allowed, a shell command included, shows the user an Allow/Deny card, "
       + nobodyWatching,
@@ -7013,7 +7013,7 @@ export const sessionPermissionGate: PermissionGate = async (input) => {
     const { crossProjectWriteGuard, permissionModeVerdict } = await import('./cross-project-guard.js');
     // An ACP request is named after its title: its kind and the files it names say what it writes.
     const call = input.acp ?? null;
-    // A write into another project's folder is a person's call, outside bypass (TODO #1239).
+    // A write into another project's folder is a person's call, outside bypass and auto (TODO #1239).
     const verdict = await crossProjectWriteGuard({
       missionId: input.mission_id, agent: input.agent, toolName: input.tool_name, input: input.input,
       toolUseId: input.tool_use_id, call, ...(input.signal ? { signal: input.signal } : {}),

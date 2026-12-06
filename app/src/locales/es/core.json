@@ -2385,9 +2385,6 @@
     "count": "{count} de {total, plural, one {# agente} other {# agentes}}",
     "empty": "No hay ningún otro agente.",
     "noMatch": "Ningún agente coincide.",
-    "apply": "Aplicar",
-    "applying": "Aplicando…",
-    "saved": "Orquestación actualizada",
     "denied": "El daemon rechazó el cambio: {reason}",
     "failed": "No se pudo actualizar la lista: {reason}",
     "reasonUnknown": "no se indicó ningún motivo"

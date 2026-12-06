@@ -563,6 +563,11 @@ export const SETTINGS: SettingDef[] = [
   { key: BROWSER_HOST_SETTING, type: 'bool', default: true, group: 'Infra', advanced: true,
     label: 'Built-in browser service on a server',
     description: "Linux, installed package, no desktop session (a server): installing the background service also installs a second one that runs the built-in browser with no window, so agents can browse with the app closed. Off: it is not installed, and the next service install or update removes it. Never installed on a machine with a desktop, where the Timon app runs the browser." },
+  // Hidden until outside clients can actually connect: a toggle in Settings
+  // would offer a feature that does not work yet (`remote-mcp/switch.ts`).
+  { key: 'TIMON_REMOTE_MCP', type: 'bool', default: false, group: 'Infra', hidden: true,
+    label: 'MCP access for outside AI apps',
+    description: "Experimental, off by default, env or config only. Serves /mcp and its OAuth 2.1 server so an outside AI app connects with one address, and shows that address on the MCP page. Off: those routes answer 404 and the section is not shown. The remote MCP tokens plugins hand their missions keep working either way." },
   { key: 'TIMON_ORCH_URL', type: 'string', default: 'http://localhost:3000', group: 'Infra', advanced: true,
     label: 'Orchestrator URL for agents',
     description: "Injected into TIMON MCPs launched in missions." },

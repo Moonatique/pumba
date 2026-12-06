@@ -18,6 +18,8 @@
     "daemon_html_response": "Le daemon a répondu HTTP {status} avec une page web au lieu de données.",
     "not_found": "Introuvable.",
     "invalid_request": "La requête est invalide.",
+    "host_required": "La requête ne nomme aucun hôte : Timon ne peut pas savoir à quelle adresse il a été joint.",
+    "authorize_refused": "Timon a refusé cette demande de connexion : l'app n'est pas enregistrée, ou a demandé une adresse qu'elle n'a pas enregistrée. Ajoutez de nouveau Timon à l'app.",
     "invalid_id": "Identifiant invalide.",
     "invalid_scope": "Portée invalide.",
     "background_image_invalid": "Cette image de fond a été refusée : {detail}",

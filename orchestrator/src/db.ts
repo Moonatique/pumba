@@ -12,7 +12,7 @@ import {
   LastSuperadminError,
 } from './users/errors.js';
 import { isDeveloperAccount } from './users/agent-permissions.js';
-import { EGRESS_PROXY_TOKEN_SCOPE, intersectMissionTokenPermissions } from './users/permissions.js';
+import { EGRESS_PROXY_TOKEN_SCOPE, intersectMissionTokenPermissions, REMOTE_MCP_USER_TOKEN_SCOPE } from './users/permissions.js';
 import { dedupeModelFavorites, parseStoredModelFavorites, type ModelFavorite } from './users/model-favorites.js';
 import { parseStoredPlanPresets, stampPlanPresets, type PlanPreset, type PlanPresetInput } from './users/plan-presets.js';
 import { addDismissedNotice, parseStoredDismissedNotices } from './users/dismissed-notices.js';
@@ -1555,6 +1555,53 @@ CREATE TABLE IF NOT EXISTS mcp_tokens (
 CREATE INDEX IF NOT EXISTS idx_mcp_tokens_mission ON mcp_tokens(mission_id);
 `);
 
+// OAuth 2.1 authorization server of the MCP endpoint (`remote-mcp/oauth-store.ts`):
+// an outside MCP client (Claude, ChatGPT, Cursor…) registers itself, a person
+// approves it, and it then acts as that person through the MCP tools only.
+// Own tables again, never read by the REST auth middleware; hashes only.
+db.exec(`
+CREATE TABLE IF NOT EXISTS oauth_clients (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  redirect_uris TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_codes (
+  code_hash TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  code_challenge TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_grants (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  access_hash TEXT NOT NULL UNIQUE,
+  access_expires_at INTEGER NOT NULL,
+  refresh_hash TEXT NOT NULL UNIQUE,
+  refresh_expires_at INTEGER NOT NULL,
+  previous_refresh_hash TEXT,
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_grants_user ON oauth_grants(user_id);
+CREATE INDEX IF NOT EXISTS idx_oauth_grants_previous ON oauth_grants(previous_refresh_hash);
+CREATE TABLE IF NOT EXISTS oauth_spent_refresh_tokens (
+  token_hash TEXT PRIMARY KEY,
+  grant_id TEXT NOT NULL REFERENCES oauth_grants(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_spent_refresh_grant ON oauth_spent_refresh_tokens(grant_id);
+
+-- Earlier versions kept only the immediately preceding refresh hash.
+INSERT OR IGNORE INTO oauth_spent_refresh_tokens (token_hash, grant_id)
+  SELECT previous_refresh_hash, id FROM oauth_grants WHERE previous_refresh_hash IS NOT NULL;
+`);
+
 // Self-service profile — the avatar a user picks for themselves. Additive and
 // nullable: an account without one falls back to its initials, so no backfill
 // is needed. Holds the service URL of an upload, never the bytes.
@@ -1598,6 +1645,18 @@ CREATE INDEX IF NOT EXISTS idx_mcp_tokens_mission ON mcp_tokens(mission_id);
       db.exec(`ALTER TABLE users ADD COLUMN email_unverified INTEGER NOT NULL DEFAULT 0`);
       db.exec(`UPDATE users SET email_unverified = 1 WHERE is_superadmin = 0`);
     })();
+  }
+}
+
+// An invited person who accepted holds a session limited to confirming their
+// address (`users/email-code-gate.ts`): set when the account provider opens a
+// session for an unconfirmed address, cleared with `email_unverified`. On the
+// account, not the session, so a reload or a new sign-in keeps the limit.
+// Starts at 0: the accounts that exist already keep the access they had.
+{
+  const userCols = (db.prepare(`PRAGMA table_info(users)`).all() as { name: string }[]).map((c) => c.name);
+  if (!userCols.includes('email_code_required')) {
+    db.exec(`ALTER TABLE users ADD COLUMN email_code_required INTEGER NOT NULL DEFAULT 0`);
   }
 }
 
@@ -11005,7 +11064,21 @@ export const dbApi = {
   },
 
   setUserEmailUnverified(id: string, unverified: boolean): void {
-    db.prepare(`UPDATE users SET email_unverified = ? WHERE id = ?`).run(unverified ? 1 : 0, id);
+    // A confirmed address ends the limit of an invited person's session too.
+    if (unverified) db.prepare(`UPDATE users SET email_unverified = 1 WHERE id = ?`).run(id);
+    else db.prepare(`UPDATE users SET email_unverified = 0, email_code_required = 0 WHERE id = ?`).run(id);
+  },
+
+  /** The account may only confirm its address until its mailed code is in (`users/email-code-gate.ts`). */
+  userEmailCodePending(id: string): boolean {
+    const row = db.prepare(`SELECT email_code_required, email_unverified FROM users WHERE id = ?`).get(id) as
+      { email_code_required: number; email_unverified: number } | undefined;
+    return row?.email_code_required === 1 && row.email_unverified === 1;
+  },
+
+  /** Limits every session of the account to confirming its address, until `setUserEmailUnverified(id, false)`. */
+  requireUserEmailCode(id: string): void {
+    db.prepare(`UPDATE users SET email_code_required = 1 WHERE id = ? AND email_unverified = 1`).run(id);
   },
 
   setUserName(id: string, name: string): UserRow {
@@ -11199,6 +11272,14 @@ export const dbApi = {
       // Developer-owner missions inherit account authority. Ordinary missions
       // keep the cap; licence expiry and account changes are checked per request.
       if (token.mission_id) return asMissionActor(user);
+      // An outside MCP client acting for this person: the mission cap, with no
+      // developer or superadmin shortcut (`REMOTE_MCP_USER_TOKEN_SCOPE`).
+      if (token.scope === REMOTE_MCP_USER_TOKEN_SCOPE) {
+        return {
+          token, user, actorId: user.id, isSuperadmin: false,
+          permissions: intersectMissionTokenPermissions(user, this.listPermissionsForUser(user.id)),
+        };
+      }
       return { token, user, actorId: user.id, isSuperadmin: user.is_superadmin };
     }
     const actorId = token.scope.startsWith('plugin:') ? token.scope : 'system';

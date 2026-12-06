@@ -40,10 +40,11 @@ export function extraDirArgs(extraDirs, platform = process.platform) {
 
 /**
  * The product's deny list (`plan.commandPolicy`, `backends/command-policy.ts`) as Claude Code rules,
- * for every mode, `bypassPermissions` included: a deny rule wins over every allow, over the
- * classifier and over the mode. Without them nothing kept a claude mission from restarting the
- * daemon it runs under once its mode lets project work through (decisions of 05/12/2026). A `*`
- * ending a command is Claude's own wildcard, with the policy's meaning: any continuation.
+ * for every guarded mode: a deny rule wins over every allow, over the classifier and over the mode.
+ * Without them nothing kept a claude mission from restarting the daemon it runs under once its mode
+ * lets project work through (decisions of 05/12/2026). `bypassPermissions` gets none: whoever picks
+ * Bypass takes its risk, every command included (decision of 06/12/2026). A `*` ending a command is
+ * Claude's own wildcard, with the policy's meaning: any continuation.
  */
 export function commandPolicyDenyRules(policy) {
     if (!policy)
@@ -309,7 +310,8 @@ async function buildArgs(opts, thinkingArgs) {
  const guard = opts.readOnlyTools || unguarded ? null : writeGuardSettings(plan.servers, platform);
  // Rules with spaces, which the comma- or space-separated `--allowedTools` / `--disallowedTools`
  // could split: they travel in the settings. A mission with no built-in tool needs none.
- const deny = opts.readOnlyTools ? [] : commandPolicyDenyRules(plan.commandPolicy);
+ // Bypass blocks no command (decision of 06/12/2026): the product's list stays off its launch.
+ const deny = opts.readOnlyTools || unguarded ? [] : commandPolicyDenyRules(plan.commandPolicy);
  const allow = !opts.readOnlyTools && mode === 'auto' ? projectEditRules(opts, platform) : [];
  const permissions = deny.length || allow.length
    ? { permissions: { ...(allow.length ? { allow } : {}), ...(deny.length ? { deny } : {}) } }

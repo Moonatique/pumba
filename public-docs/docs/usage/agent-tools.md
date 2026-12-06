@@ -10,7 +10,7 @@ Whatever backend an agent runs on, Timon hands it its built-in MCP servers. You 
 | `timon` | Acting on Timon: the Kanban, missions, other agents, memory, this documentation. |
 | `timon_ask` | Asking **you**: forms that open in the chat and wait for your answer. |
 | `timon-browser` | Driving the project's built-in browser, while it is running. |
-| `grepai` | Searching the project's semantic index, when the project has one. |
+| `grepai` | Searching the project's semantic index, when the project has one. The agent editor names it only while the grepai module is on. |
 
 They do not appear in the list of the agent editor's **MCP** tab, which only holds the servers you added: the tab shows them on a separate, read-only line. Nothing you select there, and no MCP override on a Kanban task or a mission (`extra_mcp_servers`, an empty list included), removes them. What an agent may do with some `timon` tools (creating agents or projects, declaring MCP servers) depends on the permissions of the account it acts for, set in **Settings → Users**, not on the agent's MCP servers.
 

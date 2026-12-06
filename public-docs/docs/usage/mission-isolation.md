@@ -148,6 +148,7 @@ A mission works for its project. When it is about to write into the folder of **
 - **In a conversation**, a card asks you first. It names the other project and the files, and offers no "allow for the session" or "always": your answer covers that one write.
 - **On a mission nobody watches** (a Kanban task, a routine, a mission another agent started), the write is refused at once, with no card, and the conversation shows a line saying so. The agent is told to report it instead: an agent of that project should make the change, or you can add the folder to the agent's extra folders.
 - **In the Bypass permission mode** (`bypassPermissions`), Timon lets the write through, in a conversation or on a mission nobody watches, with no card. The backends that ask Timon before a tool runs show a line in the conversation saying which project it wrote into; Claude Code runs without the check in this mode, so its writes are only recorded afterwards, as below. Pick it for a mission meant to work across folders, such as moving another tool's setup into Timon.
+- **In the Auto permission mode**, the agent's own judge decides alone, and Timon does not step in either: what the judge lets through is written, with no card and no refusal from Timon. What the judge finds doubtful and asks about gets a card in a conversation, and is refused on a mission nobody watches, as any other doubtful action in this mode ([Permission modes](missions.md)). The write is still recorded against the other project, as below.
 
 A write counts as one when a file tool names a file in that folder, or when a shell command runs there or writes there as far as its line says: `cd ../other-project && git commit`, `git -C`, a redirection, `rm`, `mv`, `cp` to it, `sed -i`. Reading another project never asks anything. A script that decides on its own where to write is not seen: this is a guard rail against an agent drifting into the wrong repository, not a sandbox. The fence above is what confines a process.
 
@@ -157,12 +158,12 @@ How each AI CLI is covered:
 
 | CLI | Before the write | Recorded afterwards |
 |---|---|---|
-| Claude Code, and the providers that run on it (GLM, Kimi) | yes, for every file tool and shell command, in every permission mode but Bypass | yes |
+| Claude Code, and the providers that run on it (GLM, Kimi) | yes, for every file tool and shell command, in every permission mode but Auto and Bypass | yes |
 | opencode, Hermes, Antigravity, Qwen Code, Pi | only for the calls the agent itself asks you about: in a mode where it asks nothing, it writes without a card | yes |
 | Codex (Ollama Cloud included), GitHub Copilot, Grok | no: these CLIs ask nothing during a turn. The fence keeps them in their folders, and where there is none, their own options (Codex's sandbox, Copilot's path check and, in auto, its safety review; Grok has neither) | yes |
 | LLMTR, which has no permission system | no | yes, when it reports its tool calls |
 
-With Claude Code, the check is a hook Timon adds to each mission outside Bypass: switching a conversation out of Bypass restarts its CLI with the hook. Organisation settings that disable hooks (`disableAllHooks`, or `allowManagedHooksOnly`) turn it off.
+With Claude Code, the check is a hook Timon adds to each mission outside Bypass: switching a conversation out of Bypass restarts its CLI with the hook. In Auto, the hook is there but leaves every write to Claude Code's judge. Organisation settings that disable hooks (`disableAllHooks`, or `allowManagedHooksOnly`) turn it off.
 
 ## Package caches
 

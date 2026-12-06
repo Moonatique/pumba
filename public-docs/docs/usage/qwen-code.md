@@ -54,11 +54,10 @@ In **Auto**, Qwen Code's own judge decides. Reads and edits inside the project g
 
 What Qwen Code asks about appears as an **Allow / Deny** card, or is settled by Timon's permission mode without one, like on the other backends. When Qwen Code offers it, **Always allow** lets Qwen Code remember the approval on its side.
 
-Replies stream into the chat and tool calls appear with their results. **Stop** in a chat ends the current turn and keeps the conversation; after a restart, the mission reopens its Qwen Code session. Timon's own tools (Kanban, questions, missions, memory) and the stdio MCP servers configured for the agent reach Qwen Code.
+Replies stream into the chat and tool calls appear with their results. **Stop** in a chat ends the current turn and keeps the conversation; after a restart, the mission reopens its Qwen Code session. Timon's own tools (Kanban, questions, missions, memory) and the MCP servers configured for the agent, stdio and HTTP, reach Qwen Code.
 
 ## Limitations
 
 - **Not yet tried on a tester's own account.** Timon was checked against Qwen Code 0.28.4 and a scripted stand-in, not a full session on a Qwen OAuth or Coding Plan account, so a first mission may still fail. How Qwen Code's **Auto** classifier behaves when Timon drives it follows Qwen Code's documentation and has not been measured yet. Report what you see.
-- **HTTP MCP servers are not passed on.** MCP servers you added over HTTP do not reach Qwen Code agents.
 - **No live model switch.** A model change applies from the next session.
 - **No quota gauge.** Timon does not display your remaining usage.

@@ -59,3 +59,16 @@ test('#1104: a user\'s file on the claude dialect gets a folder of its own, even
   assert.equal(spec.env?.CLAUDE_CONFIG_DIR, folder);
   assert.notEqual(folder, ctx.provider.scratch.profile({ id: 'kimi', cmd: 'claude', env }).path, 'two profiles share one folder');
 });
+
+test('Kimi follows the claude dialect: the product\'s deny list in every guarded mode, none in bypass', async () => {
+  const denyOf = async (permission_mode: string): Promise<string[] | undefined> => {
+    const spec = await dialect.buildSpawn({
+      agentName: 'kimi.contract', systemPrompt: 'contract', message: 'ping', resumeSession: null,
+      missionId: `mission-kimi-deny-${permission_mode}`, cfg: { cwd: scratch.path, permission_mode, mcp_servers: [] },
+    } as never, { id: 'kimi', cmd: 'claude', env } as never);
+    const at = spec.args.indexOf('--settings');
+    return at < 0 ? undefined : (JSON.parse(spec.args[at + 1]!) as { permissions?: { deny?: string[] } }).permissions?.deny;
+  };
+  for (const mode of ['plan', 'default', 'acceptEdits']) assert.ok((await denyOf(mode))?.includes('Bash(timon service *)'), mode);
+  assert.equal(await denyOf('bypassPermissions'), undefined);
+});

@@ -349,17 +349,23 @@ test('workspace allows the mission MCP servers, plan only the Timon bridge', asy
   assert.ok(!copilot.permissionArgs('plan', ['timon', 'timon_ask', 'my-db']).includes('--allow-tool=my-db'));
 });
 
-test('bypassPermissions is the one unsandboxed mode, the deny rules still hold', async () => {
+test('bypassPermissions is the one unsandboxed mode, and it blocks no command', async () => {
+  // Whoever picks Bypass takes its risk (decision of 06/12/2026): no `--deny-tool` at all.
   for (const mode of ['bypassPermissions', 'danger-full-access']) {
     const sp = await provider.launch(opts({}, { permission_mode: mode }), PROFILE);
     assert.ok(sp.args.includes('--allow-all-tools'), mode);
     assert.ok(sp.args.includes('--allow-all-urls'), mode);
-    assert.ok(sp.args.includes('--deny-tool=shell(sudo:*)'), mode);
-    assert.ok(sp.args.includes('--deny-tool=shell(systemctl --user restart timon-orchestrator)'), mode);
-    for (const command of ['timon service install', 'timon service uninstall', 'timon update approve 9.9.9']) {
-      assert.equal(shellAllowed(sp.args, command), false, `${mode}: ${command}`);
+    assert.deepEqual(sp.args.filter((a) => a.startsWith('--deny-tool')), [], mode);
+    for (const command of ['timon service install', 'timon update approve 9.9.9', 'sudo ls']) {
+      assert.equal(shellAllowed(sp.args, command), true, `${mode}: ${command}`);
     }
-    assert.equal(shellAllowed(sp.args, 'sudo ls'), false, mode);
+  }
+  // Every other mode keeps the list.
+  for (const permission_mode of ['auto', 'acceptEdits', 'default', 'plan', undefined]) {
+    const sp = await provider.launch(opts({}, { permission_mode }), PROFILE);
+    assert.ok(sp.args.includes('--deny-tool=shell(sudo:*)'), String(permission_mode));
+    assert.ok(sp.args.includes('--deny-tool=shell(systemctl --user restart timon-orchestrator)'), String(permission_mode));
+    assert.ok(denied(sp.args, 'timon service install'), String(permission_mode));
   }
 });
 

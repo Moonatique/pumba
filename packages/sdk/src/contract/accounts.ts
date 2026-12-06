@@ -94,7 +94,12 @@ export type PluginAccountProvider = {
   findByEmail(email: string): PluginProviderAccount | undefined;
   /** Changes an account that is not a superadmin; a superadmin is refused whole. */
   update(userId: string, patch: PluginProviderAccountPatch): PluginProviderAccount;
-  /** Opens a browser session for an active account that is not a superadmin, as a login would. */
+  /**
+   * Opens a browser session for an active account that is not a superadmin, as a login would.
+   * An account whose address was never confirmed by its mailed code (every account
+   * `provision` creates) gets a session limited to confirming it: until the code is in,
+   * that account reaches only the core's email-verification routes, even after a new sign-in.
+   */
   openSession(userId: string, req: PluginSessionRequest, res: PluginSessionResponse): void;
   /**
    * Reads one of the core's former account tables, whole, to migrate it into the

@@ -1,7 +1,8 @@
 /**
- * The product's command policy exists once, as data. grok and copilot write the
- * same decisions in their own rule syntax; this holds both to the neutral list,
- * so a provider written as a plugin that reads it enforces what they enforce.
+ * The product's command policy exists once, as data. grok derives its rules from
+ * it; copilot still writes the same decisions in its own rule syntax, and this
+ * holds it to the neutral list, so a provider written as a plugin that reads it
+ * enforces what they enforce.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,18 +21,9 @@ function listOf(source: string, name: string): string[] {
   return [...body.matchAll(/^\s*'([^']+)',/gm)].map((m) => m[1]!);
 }
 
-const neutral = new Set<string>([...COMMAND_POLICY.denyCommands, ...COMMAND_POLICY.denyPrograms]);
-
-test('every deny rule of grok is a decision of the neutral policy', () => {
-  const rules = listOf(grok, 'GROK_DENY_RULES');
-  assert.ok(rules.length >= 12, 'the fixture reads the real list');
-  for (const rule of rules) {
-    const command = /^Bash\((.+)\)$/.exec(rule)![1]!;
-    const stem = command.replace(/ ?\*$/, '');
-    const covered = neutral.has(command) || COMMAND_POLICY.denyPrograms.includes(stem)
-      || COMMAND_POLICY.denyCommands.some((c) => c.replace(/\*$/, '') === command.replace(/\*$/, ''));
-    assert.ok(covered, `${rule} is in grok but not in the neutral policy`);
-  }
+test('grok reads its deny rules from the neutral policy, with no copy of its own', () => {
+  assert.match(grok, /grokDenyRules\(opts\.cfg\.permission_mode, commandPolicy\)/);
+  assert.equal(grok.includes('GROK_DENY_RULES'), false, 'a hard-coded list drifts from the policy');
 });
 
 test('every plain deny rule of copilot is a decision of the neutral policy', () => {

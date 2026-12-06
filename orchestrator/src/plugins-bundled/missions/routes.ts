@@ -48,7 +48,7 @@ import { forkTitleFor, missionNameOf } from '../../mission-title-fork.js';
 import { CompactBodySchema, compactOperation, defaultCompactDeps, startCompaction, type CompactDeps } from '../../mission-compact.js';
 import { join } from 'node:path';
 import { forgetMissionMedia, openGeneratedMedia } from '../../chat-media.js';
-import { purgeMissionFiles, purgeMissionRows } from '../../mission-purge.js';
+import { missionSessionIds, purgeMissionFiles, purgeMissionRows, purgeMissionSessions } from '../../mission-purge.js';
 import { sendMedia } from '../../media-send.js';
 import { MediaRequestSchema, addMissionMedia, mediaErrorResponse } from '../../chat-media-block.js';
 import { ChatPostRequestSchema, MAX_CHAT_POST_CHARS, postAgentMessage } from '../../chat-post.js';
@@ -1592,7 +1592,8 @@ export function registerRoutes(
 
   /**
    * Deletes a mission for good (TODO #252): its rows, by the table of
-   * `mission-purge.ts`, in one transaction, then its folders. Not
+   * `mission-purge.ts`, in one transaction, then its folders and the
+   * transcripts its CLI kept of its sessions outside the Timon home. Not
    * `DELETE /api/missions/:id`, which STOPS a mission and that two screens use
    * as their stop button. Explicit authentication: anonymous is a 401; only a
    * person at a screen purges (an agent or the daemon token is a 403), and only
@@ -1623,6 +1624,7 @@ export function registerRoutes(
       res.status(409).json(apiError('mission_running', 'stop the mission before deleting it'));
       return;
     }
+    const sessions = missionSessionIds(mission.id);
     const removed = purgeMissionRows(mission.id);
     if (!removed) {
       res.status(404).json(apiError('mission_not_found', 'mission not found'));
@@ -1630,9 +1632,10 @@ export function registerRoutes(
     }
     expirePendingForMission(mission.id);
     forgetMissionMedia(mission.id);
-    const filesLeft = purgeMissionFiles(mission.id, mission.agent_name).length;
+    const sessionFiles = purgeMissionSessions(sessions);
+    const filesLeft = purgeMissionFiles(mission.id, mission.agent_name).length + sessionFiles.left;
     auditRequest(req, 'mission.purge', mission.id);
-    res.json({ ok: true, id: mission.id, removed, files_left: filesLeft });
+    res.json({ ok: true, id: mission.id, removed, files_left: filesLeft, session_files: sessionFiles.removed });
   });
 
   app.post('/api/missions/:id/summarize', async (req, res) => {

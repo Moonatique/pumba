@@ -13,6 +13,7 @@ import {
   readWindowsTaskShape, disableWindowsTask,
 } from './service.js';
 import type { DesktopConfig } from './config.js';
+import { windowsStartBranch } from './windows-branch.js';
 
 test('first run can reopen onboarding when the registered unit has bad settings', async () => {
   const calls: string[][] = [];
@@ -235,6 +236,33 @@ test('windows: a task Windows never starts is reported as never-ran, not waited 
   assert.equal(await startDesktopService('/tmp/timon-home', false, run, 'win32', 0, {}, {
     query: async () => { throw new Error('powershell not found'); },
   }), 'started');
+});
+
+/**
+ * An update reopens Timon as soon as its installer exits, before the pause's
+ * resume enables the boot task again: the new shell meets a task that is
+ * still Disabled. `/Run` fails, the task last ran when the pause stopped it
+ * (0x41306), so the shell waits on the service's daemon and never starts its
+ * own, which would race the service for the home.
+ */
+test('windows: a shell started while the update pause holds the task Disabled waits on the service, never its own daemon', async () => {
+  const calls: string[][] = [];
+  const run = async (args: string[]) => {
+    calls.push(args);
+    if (args[0] === '/Run') throw Object.assign(new Error('ERROR: The task has been disabled.'), { code: 1 });
+    return { stdout: '' };
+  };
+  const stopped = 'LastTaskResult=267014\r\nLastRunTime=2026-12-06T09:41:12\r\n';
+  assert.equal(windowsTaskNeverRan(stopped), false);
+  const start = await startDesktopService('/tmp/timon-home', false, run, 'win32', 0, {}, {
+    query: async () => ({ stdout: stopped }),
+    pause: async () => { throw new Error('a task that ran before is not waited on'); },
+  });
+  assert.equal(start, 'started');
+  assert.deepEqual(calls.map((args) => args[0]), ['/Query', '/Run']);
+  const facts = { taskExists: true, revisionRecorded: true, rewrite: 'none', heldOut: false } as const;
+  assert.equal(windowsStartBranch(facts).branch, 'service', 'before the start: the service branch');
+  assert.equal(windowsStartBranch({ ...facts, start }).branch, 'service', 'after it: still the service, the health wait decides');
 });
 
 test('windows: a /Run refused because an instance already runs (0x800710e0) is a started service (TIM-0158)', async () => {

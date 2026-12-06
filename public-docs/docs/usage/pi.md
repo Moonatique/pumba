@@ -43,7 +43,7 @@ Every tool call Pi makes goes through Timon first, and follows the agent's **per
 | `acceptEdits` | Every command and edit that stays in the project: the working folder, the agent's extra folders with write access, the temporary folder | A write elsewhere, as an **Allow / Deny** card; a mission nobody watches is refused it at once |
 | `bypassPermissions` | Everything | Nothing |
 
-Tools you allowed or disallowed for the agent are respected in every mode, and a few commands are always refused (`sudo`, shutting the machine down, restarting Timon). A refused call does not run: the agent is told why. A tool from an MCP server you added does not skip the card by describing itself as read-only.
+Tools you allowed or disallowed for the agent are respected in every mode, and a few commands are refused in every mode but `bypassPermissions` (`sudo`, shutting the machine down, restarting Timon). Bypass blocks no command: whoever picks it takes the risk. A refused call does not run: the agent is told why. A tool from an MCP server you added does not skip the card by describing itself as read-only.
 
 ## Limitations
 

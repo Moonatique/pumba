@@ -2415,9 +2415,6 @@
     "count": "{count} / {total} 个智能体",
     "empty": "没有其他智能体。",
     "noMatch": "没有匹配的智能体。",
-    "apply": "应用",
-    "applying": "正在应用…",
-    "saved": "已更新协调设置",
     "denied": "守护进程拒绝了更改：{reason}",
     "failed": "无法更新名单：{reason}",
     "reasonUnknown": "未提供原因"

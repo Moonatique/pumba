@@ -63,7 +63,7 @@ const stop = ctx.accountProvider.onAccountChanged(({ userId, status, previous })
 ```
 
 - Timon creates the account itself: it hashes the password (at least 8 characters), checks that the e-mail is free, and applies what the licence allows. `provision` never creates a superadmin.
-- `openSession` opens a session only for an active account that is not a superadmin.
+- `openSession` opens a session only for an active account that is not a superadmin. When the account's address was never confirmed by a mailed code (every account `provision` creates), the session is limited: until its owner types the code Timon mails them, it reaches only the code screen, even after a reload or a new sign-in. An invitation page needs nothing else: Timon's own page shows the code once your accept route answers.
 - Each creation and each session opened writes a line in the audit log, under `plugin:<your id>`.
 - Errors carry a `code`: `not_trusted`, `held`, `invalid`, `duplicate` or `refused` (the licence, for example).
 - A signed plugin that declares the permission holds the provider as soon as it starts, not at its first call.

@@ -111,9 +111,10 @@ function ReachableFailureNote({ failure }: { failure: ReachableFailure }): React
 /**
  * No address: offer to publish the daemon on the tailnet. Only to a
  * superadmin sitting at this machine — the daemon refuses anyone else, and a
- * button that can only fail is noise.
+ * button that can only fail is noise. Also opened from the MCP page, where
+ * the same address lets an outside AI app reach Timon (`plugins-client/mcp-remote-access`).
  */
-function MakeReachable({ onAddress }: { onAddress: (address: string) => void }): ReactElement {
+export function MakeReachable({ onAddress }: { onAddress: (address: string) => void }): ReactElement {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ReachableFailure | null>(null);
   // Publishing again on its own happens once: a second "not connected" after

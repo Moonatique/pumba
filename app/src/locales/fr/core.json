@@ -1335,6 +1335,8 @@
   },
   "settingsDialog": {
     "backToSettings": "Retour aux réglages",
+    "terminalAside": "Réglages fermés pour vous laisser le terminal.",
+    "terminalBehind": "Le terminal s'est ouvert derrière les réglages. Enregistrez ou abandonnez votre modification, puis fermez les réglages pour l'atteindre.",
     "navGroup": {
       "agents": "Agents",
       "machine": "Cet ordinateur"
@@ -2220,9 +2222,6 @@
     "count": "{count, plural, one {# agent} other {# agents}} sur {total}",
     "empty": "Il n'y a aucun autre agent.",
     "noMatch": "Aucun agent ne correspond.",
-    "apply": "Appliquer",
-    "applying": "Application…",
-    "saved": "Orchestration mise à jour",
     "denied": "Le daemon a refusé la modification : {reason}",
     "failed": "Impossible de mettre à jour la liste : {reason}",
     "reasonUnknown": "aucune raison donnée",
@@ -4157,10 +4156,10 @@
     "lostConversation": "Toute sa conversation et sa trace.",
     "lostSearch": "Les agents ne la retrouvent plus dans les missions passées.",
     "lostFiles": "Ses pièces jointes et les fichiers qu’elle a produits dans Timon.",
+    "lostCliHistory": "L’historique que le CLI de l’agent a gardé de ses sessions, sauf une session qu’une autre mission utilise encore.",
     "keptTasks": "Ses tâches restent sur le tableau.",
     "keptChildren": "Les missions qu’elle a lancées restent.",
     "keptLearnings": "Ce que les agents en ont appris reste dans leur mémoire.",
-    "keptCliHistory": "L'historique que le CLI de l'agent garde de ses propres sessions n'est pas effacé.",
     "deleteAction": "Supprimer"
   },
   "setupChat": {

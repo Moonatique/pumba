@@ -18,6 +18,8 @@
     "daemon_html_response": "The daemon answered HTTP {status} with a web page instead of data.",
     "not_found": "Not found.",
     "invalid_request": "The request is invalid.",
+    "host_required": "The request names no host: Timon cannot tell which address it was reached at.",
+    "authorize_refused": "Timon refused this sign-in request: the app is not registered, or asked for an address it did not register. Add Timon to the app again.",
     "invalid_id": "Invalid identifier.",
     "invalid_scope": "Invalid scope.",
     "background_image_invalid": "This background image was refused: {detail}",

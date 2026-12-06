@@ -31,23 +31,27 @@ test('Claude launch preserves arguments, stdin and the system prompt of the old 
     // The write guard's hook (TODO #1239) and the permission rules came after the golden capture:
     // checked here, then left out, so the rest of the line is still held to the old dialect.
     const settingsAt = args.indexOf('--settings');
-    assert.notEqual(settingsAt, -1, 'the product\'s deny list travels in the settings');
-    const settings = JSON.parse(args[settingsAt + 1]!) as {
-      hooks?: { PreToolUse: { matcher: string; hooks: { command: string }[] }[] };
-      permissions: { allow?: string[]; deny: string[] };
-    };
-    // No forms server (no Timon MCP), or no guard at all (bypass): no write guard.
-    if (c.name === 'no-timon' || c.name === 'bypass') assert.equal(settings.hooks, undefined);
+    // Bypass carries no write guard and no deny rule (decision of 06/12/2026): no settings at all.
+    if (c.name === 'bypass') assert.equal(settingsAt, -1, 'bypass blocks no command');
     else {
-      assert.match(settings.hooks!.PreToolUse[0]!.matcher, /Edit.*Write.*Bash/);
-      assert.match(settings.hooks!.PreToolUse[0]!.hooks[0]!.command, /write-guard-hook\.mjs/);
+      assert.notEqual(settingsAt, -1, 'the product\'s deny list travels in the settings');
+      const settings = JSON.parse(args[settingsAt + 1]!) as {
+        hooks?: { PreToolUse: { matcher: string; hooks: { command: string }[] }[] };
+        permissions: { allow?: string[]; deny: string[] };
+      };
+      // No forms server (no Timon MCP): no write guard.
+      if (c.name === 'no-timon') assert.equal(settings.hooks, undefined);
+      else {
+        assert.match(settings.hooks!.PreToolUse[0]!.matcher, /Edit.*Write.*Bash/);
+        assert.match(settings.hooks!.PreToolUse[0]!.hooks[0]!.command, /write-guard-hook\.mjs/);
+      }
+      assert.ok(settings.permissions.deny.includes('Bash(sudo *)'));
+      // `auto`, the mode of a cfg that names none, pre-allows edits in the working directory.
+      const autoMode = (c.cfg as { permission_mode?: string }).permission_mode ?? 'auto';
+      if (autoMode === 'auto' && process.platform !== 'win32') assert.deepEqual(settings.permissions.allow, [`Edit(/${cwd}/**)`]);
+      else assert.equal(settings.permissions.allow, undefined);
+      args.splice(settingsAt, 2);
     }
-    assert.ok(settings.permissions.deny.includes('Bash(sudo *)'));
-    // `auto`, the mode of a cfg that names none, pre-allows edits in the working directory.
-    const autoMode = (c.cfg as { permission_mode?: string }).permission_mode ?? 'auto';
-    if (autoMode === 'auto' && process.platform !== 'win32') assert.deepEqual(settings.permissions.allow, [`Edit(/${cwd}/**)`]);
-    else assert.equal(settings.permissions.allow, undefined);
-    args.splice(settingsAt, 2);
     const promptIndex = args.indexOf('--append-system-prompt-file') + 1;
     // The file-editing rule came after the golden capture too: checked, then cut off.
     const appended = readFileSync(args[promptIndex]!, 'utf8');

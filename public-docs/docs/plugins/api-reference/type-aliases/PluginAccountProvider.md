@@ -123,6 +123,9 @@ Called when an account's status changes (disabled, enabled again). Returns the u
 > **openSession**(`userId`, `req`, `res`): `void`
 
 Opens a browser session for an active account that is not a superadmin, as a login would.
+An account whose address was never confirmed by its mailed code (every account
+`provision` creates) gets a session limited to confirming it: until the code is in,
+that account reaches only the core's email-verification routes, even after a new sign-in.
 
 #### Parameters
 

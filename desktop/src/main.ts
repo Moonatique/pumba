@@ -69,6 +69,7 @@ import {
   DEFAULT_UI_ZOOM, UI_ZOOM_CHANNELS, UI_ZOOM_STEPS, parseUiZoomSetRequest, parseUiZoomStepRequest, readUiZoom, stepUiZoom,
   writeUiZoom, zoomShortcut, type UiZoomFactor,
 } from './ui-zoom.js';
+import { forgetLoginItemDecision, registerLoginItemOnce } from './login-item.js';
 import { externalUrl, navigationAction } from './external-links.js';
 import { keepDictionariesLocal } from './spellcheck.js';
 import {
@@ -1961,9 +1962,8 @@ async function main(): Promise<void> {
     void dialog.showMessageBox({ type: 'warning', title: DISPLAY_NAME, ...snapshotFailureDialog(unshown, uiLocale()) });
   }
 
-  // Opening at login is what makes the tray useful; the user can undo it in
-  // their OS settings, and we never fight that choice back.
-  app.setLoginItemSettings({ openAtLogin: true });
+  // Asked once per data directory; the person's later choice in the OS stays theirs (`login-item.ts`).
+  console.log(`[desktop] open at login: ${registerLoginItemOnce(app, desktopHome, process.platform)}`);
 }
 
 // The Windows logon task's launch (`windows-service-shell.ts`): nothing of the application runs.
@@ -2400,7 +2400,7 @@ function startShell(): void {
           await nativeBrowser?.close(); nativeBrowser = null;
         },
         verifyStopped: () => verifyStopped(cfg),
-        disableLogin: () => app.setLoginItemSettings({ openAtLogin: false }),
+        disableLogin: () => { app.setLoginItemSettings({ openAtLogin: false }); forgetLoginItemDecision(desktopHome); },
         armCleanup: () => helper!.arm(),
         quit: () => { uninstallReadyToQuit = true; app.quit(); },
       });

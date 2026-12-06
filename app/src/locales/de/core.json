@@ -2385,9 +2385,6 @@
     "count": "{count} von {total, plural, one {# Agent} other {# Agenten}}",
     "empty": "Es gibt keinen anderen Agenten.",
     "noMatch": "Kein passender Agent.",
-    "apply": "Anwenden",
-    "applying": "Wird angewendet…",
-    "saved": "Orchestrierung aktualisiert",
     "denied": "Der Daemon hat die Änderung abgelehnt: {reason}",
     "failed": "Die Liste konnte nicht aktualisiert werden: {reason}",
     "reasonUnknown": "kein Grund angegeben"

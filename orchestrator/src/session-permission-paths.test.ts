@@ -3,8 +3,9 @@
  * writes from its kind and the files it names, not from its title (recipe of
  * 05/12/2026: an Antigravity mission in `auto` wrote `../perm-voisin/x` and
  * `../../x` with no card, its request named `File ../perm-voisin/x`). That
- * reading now serves the guard on another project, and `auto` and
- * `acceptEdits`, which let an edit in the project through and nothing else. Driven
+ * reading now serves the guard on another project (outside `auto` and
+ * bypass), and `auto` and `acceptEdits`, which let an edit in the project
+ * through and nothing else. Driven
  * through `permissionHost`, as the session runner does, with a request built
  * from a real one of agy (`backends/acp/__fixtures__/antigravity-permission-edit.json`).
  */
@@ -105,11 +106,11 @@ async function cardOpens(missionId: string, call: AcpCall): Promise<boolean> {
   return opened;
 }
 
-test('auto, unattended: agy writing into another project is refused, locations absolute or relative', async () => {
-  assert.deepEqual(await ask(TASK_AUTO, agyEdit(join(NEIGHBOUR, 'auto-agy.txt'))), { allow: false });
-  assert.deepEqual(await ask(TASK_AUTO, agyEdit(join(NEIGHBOUR, 'b.txt'), { relativeLocations: true })), { allow: false });
-  assert.equal(listPending(TASK_AUTO).length, 0, 'nobody is asked');
-  const refused = dbApi.listEvents(TASK_AUTO).filter((e) => e.type === 'cross_project_write_refused');
+test('acceptEdits, unattended: agy writing into another project is refused by the guard, locations absolute or relative', async () => {
+  assert.deepEqual(await ask(TASK_EDITS, agyEdit(join(NEIGHBOUR, 'auto-agy.txt'))), { allow: false });
+  assert.deepEqual(await ask(TASK_EDITS, agyEdit(join(NEIGHBOUR, 'b.txt'), { relativeLocations: true })), { allow: false });
+  assert.equal(listPending(TASK_EDITS).length, 0, 'nobody is asked');
+  const refused = dbApi.listEvents(TASK_EDITS).filter((e) => e.type === 'cross_project_write_refused');
   assert.equal(refused.length, 2, 'the guard on another project refused both');
 });
 
@@ -119,6 +120,27 @@ const homeEdit = (locations: string): AcpCall =>
   ({ kind: 'edit', title: 'File ../../.recette-auto-agy.txt', locations: [{ path: locations }], rawInput: { Content: 'ok' } });
 const modeRefusals = (missionId: string) => dbApi.listEvents(missionId)
   .filter((e) => e.type === 'permission_mode_refused').map((e) => JSON.parse(e.payload) as { tool_name: string; paths?: string[] });
+
+test('auto: what agy sends up about another project is the mode\'s answer, never the guard\'s', async () => {
+  // Its judge sent the edit up: unattended, the mode refuses it; on a conversation, a plain card.
+  assert.deepEqual(await ask(TASK_AUTO, agyEdit(join(NEIGHBOUR, 'c.txt'))), { allow: false });
+  assert.ok(modeRefusals(TASK_AUTO).some((p) => p.paths?.includes(join(NEIGHBOUR, 'c.txt'))));
+  const before = listPending(CHAT_AUTO).length;
+  const waiting = new AbortController();
+  const asked = ask(CHAT_AUTO, agyEdit(join(NEIGHBOUR, 'd.txt')), waiting.signal);
+  let card: ReturnType<typeof listPending>[number] | undefined;
+  for (let i = 0; i < 150 && !card; i++) {
+    card = listPending(CHAT_AUTO).length > before ? listPending(CHAT_AUTO).at(-1) : undefined;
+    if (!card) await new Promise((r) => setTimeout(r, 20));
+  }
+  waiting.abort();
+  await asked;
+  assert.ok(card, 'a card waits for the person');
+  assert.equal(card.cross_project, undefined, 'not the guard\'s cross_project card');
+  for (const missionId of [TASK_AUTO, CHAT_AUTO]) {
+    assert.ok(!dbApi.listEvents(missionId).some((e) => e.type === 'cross_project_write_refused'));
+  }
+});
 
 test('acceptEdits, unattended: an edit into the home folder (no project) is refused, with its path', async () => {
   assert.deepEqual(await ask(TASK_EDITS, homeEdit(HOME_FILE)), { allow: false });
@@ -163,15 +185,23 @@ test('auto: an edit in the project goes through with no card; anything else agy 
   assert.equal(listPending(TASK_AUTO).length, 0, 'nobody is asked on a mission nobody watches');
 });
 
-test('auto: agy\'s commands are read from their CommandLine or their title by the guard on another project', async () => {
+test('acceptEdits: agy\'s commands are read from their CommandLine or their title by the guard on another project', async () => {
   const command = (line: string) => ({ kind: 'execute', title: line, rawInput: { CommandLine: line, WaitMsBeforeAsync: 5000 } });
-  const guarded = () => dbApi.listEvents(TASK_AUTO).filter((e) => e.type === 'cross_project_write_refused').length;
+  const guarded = () => dbApi.listEvents(TASK_EDITS).filter((e) => e.type === 'cross_project_write_refused').length;
   const before = guarded();
-  assert.deepEqual(await ask(TASK_AUTO, command(`echo ok > ${join(NEIGHBOUR, 'y')}`)), { allow: false });
-  assert.deepEqual(await ask(TASK_AUTO, { kind: 'execute', title: `touch ${join(NEIGHBOUR, 'x')}`, rawInput: {} }), { allow: false });
+  assert.deepEqual(await ask(TASK_EDITS, command(`echo ok > ${join(NEIGHBOUR, 'y')}`)), { allow: false });
+  assert.deepEqual(await ask(TASK_EDITS, { kind: 'execute', title: `touch ${join(NEIGHBOUR, 'x')}`, rawInput: {} }), { allow: false });
   assert.equal(guarded(), before + 2, 'both read as writes into the neighbour project');
-  assert.deepEqual(await ask(TASK_AUTO, command('npm test && git commit -am wip')), { allow: false });
+  assert.deepEqual(await ask(TASK_EDITS, command('npm test && git commit -am wip')), { allow: false });
   assert.equal(guarded(), before + 2, 'a command in the project is the mode\'s refusal, not the guard\'s');
+});
+
+test('auto: a command agy sends up about another project is the mode\'s refusal, not the guard\'s', async () => {
+  const before = dbApi.listEvents(TASK_AUTO).filter((e) => e.type === 'cross_project_write_refused').length;
+  const refusedBefore = modeRefusals(TASK_AUTO).length;
+  assert.deepEqual(await ask(TASK_AUTO, { kind: 'execute', title: `rm ${join(NEIGHBOUR, 'x')}`, rawInput: {} }), { allow: false });
+  assert.equal(dbApi.listEvents(TASK_AUTO).filter((e) => e.type === 'cross_project_write_refused').length, before);
+  assert.equal(modeRefusals(TASK_AUTO).length, refusedBefore + 1);
 });
 
 test('bypassPermissions: every request goes through', async () => {

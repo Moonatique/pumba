@@ -2385,9 +2385,6 @@
     "count": "{total} 体中 {count} 体のエージェント",
     "empty": "他のエージェントはいません。",
     "noMatch": "一致するエージェントはありません。",
-    "apply": "適用",
-    "applying": "適用中…",
-    "saved": "オーケストレーションを更新しました",
     "denied": "デーモンが変更を拒否しました: {reason}",
     "failed": "リストを更新できませんでした: {reason}",
     "reasonUnknown": "理由なし"

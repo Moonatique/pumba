@@ -2385,9 +2385,6 @@
     "count": "{count} van {total, plural, one {# agent} other {# agents}}",
     "empty": "Er is geen andere agent.",
     "noMatch": "Geen agent gevonden.",
-    "apply": "Toepassen",
-    "applying": "Toepassen…",
-    "saved": "Orkestratie bijgewerkt",
     "denied": "De daemon weigerde de wijziging: {reason}",
     "failed": "Kan de lijst niet bijwerken: {reason}",
     "reasonUnknown": "geen reden opgegeven"

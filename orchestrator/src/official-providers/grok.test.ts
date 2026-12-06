@@ -190,16 +190,25 @@ test('permission_mode: a grok agent on Auto works in Accept edits, and reaches t
   assert.equal(argAfter(sp.args, '--permission-mode'), 'bypassPermissions');
 });
 
-test('the hard guardrails go out as --deny, whatever the mode', async () => {
-  for (const mode of ['auto', 'plan', undefined] as const) {
+test('the product\'s command policy goes out as --deny in every mode but bypassPermissions', async () => {
+  const { COMMAND_POLICY } = await import('../backends/command-policy.js');
+  const expected = [
+    ...COMMAND_POLICY.denyPrograms.flatMap((p) => [`Bash(${p})`, `Bash(${p} *)`]),
+    ...COMMAND_POLICY.denyCommands.map((c) => `Bash(${c})`),
+    ...COMMAND_POLICY.denyTimonCommands.flatMap((c) => [`Bash(timon ${c})`, `Bash(timon ${c} *)`]),
+  ];
+  for (const mode of ['auto', 'acceptEdits', 'default', 'plan', undefined] as const) {
     const sp = await provider.launch(opts({ cfg: { cwd: TMP_HOME, model: 'grok-4.6', permission_mode: mode } }), PROFILE);
     const denied = sp.args.filter((a, i) => sp.args[i - 1] === '--deny');
-    assert.ok(denied.length > 0, `no --deny rule for mode ${mode}`);
-    assert.ok(denied.some((r) => r.startsWith('Bash(sudo')), 'privilege escalation not blocked');
-    assert.ok(denied.some((r) => r.includes('timon-orchestrator')), 'restart of the Timon orchestrator not blocked');
-    // public-name-ok: the archive guard refuses it by name
-    assert.ok(denied.some((r) => r.includes('pkos-orchestrator')), 'restart of the ancestor\'s daemon not blocked');
+    assert.deepEqual(denied, expected, `mode ${mode}: the list is the policy's, not a copy`);
+    assert.ok(denied.includes('Bash(sudo *)'), 'privilege escalation not blocked');
+    assert.ok(denied.includes('Bash(systemctl --user restart timon-orchestrator*)'), 'restart of the Timon orchestrator not blocked');
+    assert.ok(denied.includes('Bash(timon service *)') && denied.includes('Bash(timon app restart)'), 'Timon\'s own restarts not blocked');
   }
+  // Whoever picks Bypass takes its risk, every command included (decision of 06/12/2026).
+  const bypass = await provider.launch(opts({ cfg: { cwd: TMP_HOME, model: 'grok-4.6', permission_mode: 'bypassPermissions' } }), PROFILE);
+  assert.equal(argAfter(bypass.args, '--permission-mode'), 'bypassPermissions');
+  assert.equal(bypass.args.includes('--deny'), false, 'Bypass blocks no command');
 });
 
 test('the mission\'s config.toml turns off the claude/cursor discovery', async () => {

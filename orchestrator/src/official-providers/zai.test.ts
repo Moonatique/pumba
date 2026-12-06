@@ -97,3 +97,16 @@ test('#1104: Z.ai\'s claude CLI keeps its config in the profile\'s own folder, t
   assert.ok(!folder.includes(join('', '.claude')), `${folder} is the user's Claude folder`);
   assert.equal(first.env?.CLAUDE_CODE_OAUTH_TOKEN, undefined, 'the user\'s Claude sign-in never rides along to Z.ai');
 });
+
+test('Z.ai follows the claude dialect: the product\'s deny list in every guarded mode, none in bypass', async () => {
+  const denyOf = async (permission_mode: string): Promise<string[] | undefined> => {
+    const spec = await dialect.buildSpawn({
+      agentName: 'zai.contract', systemPrompt: 'contract', message: 'ping', resumeSession: null,
+      missionId: `mission-zai-deny-${permission_mode}`, cfg: { cwd: scratch.path, permission_mode, mcp_servers: [], model: 'glm-5.4' },
+    } as never, { id: 'zai', cmd: 'claude', env } as never);
+    const at = spec.args.indexOf('--settings');
+    return at < 0 ? undefined : (JSON.parse(spec.args[at + 1]!) as { permissions?: { deny?: string[] } }).permissions?.deny;
+  };
+  for (const mode of ['plan', 'default', 'acceptEdits']) assert.ok((await denyOf(mode))?.includes('Bash(timon service *)'), mode);
+  assert.equal(await denyOf('bypassPermissions'), undefined);
+});

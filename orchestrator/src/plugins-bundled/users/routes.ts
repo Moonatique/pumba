@@ -213,6 +213,8 @@ function mePayload(req: Request, signedOut = false): {
   welcome: MeWelcome;
   /** The address was made without its mailed code: the app offers to confirm it. */
   emailUnverified: boolean;
+  /** An invited person's session reaches nothing else until the code is in (`users/email-code-gate.ts`). */
+  emailCodeRequired: boolean;
 } {
   const needsSetup = dbApi.countUsers() === 0;
   const user = signedOut ? null : req.auth?.user ?? null;
@@ -227,6 +229,7 @@ function mePayload(req: Request, signedOut = false): {
     can,
     welcome: meWelcome(user?.id ?? null),
     emailUnverified: user ? dbApi.userEmailUnverified(user.id) : false,
+    emailCodeRequired: user ? dbApi.userEmailCodePending(user.id) : false,
   };
 }
 
@@ -707,7 +710,7 @@ export function registerRoutes(app: Router, options: UserRoutesOptions = {}): vo
     setSession(res, user.id, req.header('user-agent') ?? undefined);
     // Signed in again after the upgrade: the mascot is offered next.
     if (dbApi.userWelcomeStage(user.id) === 'signin') dbApi.setUserWelcomeStage(user.id, 'mascot');
-    res.json({ user: toPublicUser(user) });
+    res.json({ user: toPublicUser(user), emailCodeRequired: dbApi.userEmailCodePending(user.id) });
   });
 
   /**

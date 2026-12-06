@@ -864,13 +864,12 @@ export function MissionRail({
             i18n('missionRemoval.lostConversation'),
             i18n('missionRemoval.lostSearch'),
             i18n('missionRemoval.lostFiles'),
+            i18n('missionRemoval.lostCliHistory'),
           ]}
           kept={[
             i18n('missionRemoval.keptTasks'),
             i18n('missionRemoval.keptChildren'),
             i18n('missionRemoval.keptLearnings'),
-            // Each CLI keeps its own session files outside the Timon home; the purge cannot reach them.
-            i18n('missionRemoval.keptCliHistory'),
           ]}
           actions={[
             // Archiving keeps everything: offered beside the gesture that keeps nothing.

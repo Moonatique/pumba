@@ -319,12 +319,14 @@ test('the appended system prompt contradicts auto mode\'s reminder to edit files
   assert.equal(await appendedPrompt('auto', { readOnlyTools: true }), 'Agent preamble.\n');
 });
 
-test('the product\'s deny list reaches claude in every mode, bypass included', async () => {
-  for (const mode of ['auto', 'bypassPermissions']) {
+test('the product\'s deny list reaches claude in every guarded mode, never in bypass', async () => {
+  for (const mode of ['auto', 'acceptEdits', 'default', 'plan']) {
     const deny = (await launchSettings(mode)).permissions?.deny ?? [];
     for (const rule of ['Bash(sudo)', 'Bash(sudo *)', 'Bash(rm -rf ~*)', 'Bash(systemctl --user restart timon-orchestrator*)', 'Bash(timon service *)', 'Bash(timon app restart)']) {
       assert.ok(deny.includes(rule), `${mode}: ${rule}`);
     }
   }
+  // Whoever picks Bypass takes its risk: no command is blocked (decision of 06/12/2026).
+  assert.equal((await launchSettings('bypassPermissions')).permissions?.deny, undefined, 'bypass carries no deny rule');
   assert.deepEqual(commandPolicyDenyRules(undefined), []);
 });

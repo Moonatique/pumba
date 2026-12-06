@@ -138,8 +138,9 @@ const GROK_PROJECT_MODES = new Set(['default', 'acceptEdits']);
  *
  * `plan` and every other name (`auto`, which the daemon resolves to `acceptEdits`
  * before launch, `dontAsk`, another dialect's word, nothing) run in `plan`, which
- * runs no tool: the plugin alone never raises a mode. The `--deny` rules stay in
- * force under always-approve (deny wins over everything else).
+ * runs no tool: the plugin alone never raises a mode. In the guarded modes the
+ * `--deny` rules stay in force under always-approve (deny wins over everything
+ * else); Timon's own `bypassPermissions` gets none (see `grokDenyRules`).
  */
 function permissionModeForGrok(permissionMode) {
     if (permissionMode === 'bypassPermissions' || GROK_PROJECT_MODES.has(permissionMode))
@@ -147,38 +148,29 @@ function permissionModeForGrok(permissionMode) {
     return 'plan';
 }
 /**
- * Hard guardrails, applied whatever the mode — a `deny` wins over automatic
- * approval, over `allow` rules and over remembered grants. This is the
- * counterpart of automatic approval: we no longer arbitrate case by case, so we
- * forbid outright what no agent has a legitimate reason to do.
+ * The product's deny list (`plan.commandPolicy`, `backends/command-policy.ts`) as
+ * grok `--deny` rules (user-guide/22, "Rule Matching Reference"). A `deny` wins
+ * over automatic approval, over `allow` rules and over remembered grants: it is
+ * the counterpart of always-approve in the guarded modes, and on Windows or with
+ * the fence off it is their only limit. `bypassPermissions` gets none: whoever
+ * picks Bypass takes its risk, every command included (decision of 06/12/2026).
+ * Same shapes as Claude's: a program alone or with arguments, a command line
+ * whose `*` is grok's own wildcard with the policy's meaning (any continuation).
  *
- * Deliberately short: every superfluous rule removes a capability with no right
- * of appeal (there is no channel to ask for an exception). Syntax: that of
- * `--deny` (user-guide/22, "Rule Matching Reference").
+ * @param {string | undefined} permissionMode the agent's Timon mode
+ * @param {import('@timon-ai/sdk/provider').ProviderMcpPlan['commandPolicy'] | undefined} policy
+ * @returns {string[]}
  */
-const GROK_DENY_RULES = [
-    // Recursive destruction outside the project's perimeter.
-    'Bash(rm -rf /*)',
-    'Bash(rm -rf ~*)',
-    'Bash(rm -rf $HOME*)',
-    // Privilege escalation and machine-level operations.
-    'Bash(sudo *)',
-    'Bash(mkfs*)',
-    'Bash(shutdown*)',
-    'Bash(reboot*)',
-    // A task runs UNDER the orchestrator: restarting it kills its own mission
-    // mid-flight (see AGENTS.md rule 1). That is ops, never agent work.
-    'Bash(systemctl --user restart timon-orchestrator*)',
-    'Bash(systemctl --user stop timon-orchestrator*)',
-    // The ancestor's unit, for the opposite reason: it is stopped and disabled,
-    // but still `loaded`, so an explicit start would bring it back up and let it
-    // write into the archive's home, frozen because it holds data no other
-    // copy has (AGENTS.md rule 3). public-name-ok: the archive guard refuses it by name
-    'Bash(systemctl --user restart pkos-orchestrator*)',
-    'Bash(systemctl --user stop pkos-orchestrator*)',
-    'Bash(systemctl --user start pkos-orchestrator*)',
-];
-export { permissionModeForGrok, GROK_DENY_RULES, GROK_SUPPORTED_MODES };
+function grokDenyRules(permissionMode, policy) {
+    if (permissionMode === 'bypassPermissions' || !policy)
+        return [];
+    return [
+        ...policy.denyPrograms.flatMap((program) => [`Bash(${program})`, `Bash(${program} *)`]),
+        ...policy.denyCommands.map((command) => `Bash(${command})`),
+        ...policy.denyTimonCommands.flatMap((command) => [`Bash(timon ${command})`, `Bash(timon ${command} *)`]),
+    ];
+}
+export { permissionModeForGrok, grokDenyRules, GROK_SUPPORTED_MODES };
 
 /**
  * Turns off discovery of the host's Claude Code and Cursor configurations.
@@ -433,7 +425,7 @@ export function createGrokProvider(services, log) {
         // System prompt: `$GROK_HOME/rules/` is always scanned, across all projects.
         // A single file, rewritten on every turn.
         scratch.writeFile('rules/timon.md', opts.systemPrompt);
-        return scratch;
+        return { scratch, commandPolicy: plan.commandPolicy };
     }
 
     return {
@@ -479,7 +471,7 @@ export function createGrokProvider(services, log) {
         /* No `maxPromptBytes`: the message goes out through `--prompt-file`, never
            through argv (see `launch`). */
         async launch(opts, profile) {
-            const grokHome = await ensureGrokHome(opts);
+            const { scratch: grokHome, commandPolicy } = await ensureGrokHome(opts);
             const args = [
                 '--output-format', 'streaming-messages-json',
                 // Text deltas during generation (same role as on the claude side:
@@ -498,7 +490,8 @@ export function createGrokProvider(services, log) {
             // 28/10/2026: `system/compact_boundary`, then the thread still remembers).
             if (!opts.agentCommand)
                 args.push('--verbatim');
-            for (const rule of GROK_DENY_RULES)
+            // Bypass blocks no command (decision of 06/12/2026): the product's list stays off its launch.
+            for (const rule of grokDenyRules(opts.cfg.permission_mode, commandPolicy))
                 args.push('--deny', rule);
             if (opts.cfg.model)
                 args.push('-m', opts.cfg.model);
@@ -543,7 +536,7 @@ export function createGrokProvider(services, log) {
         },
         // No approval round trip during the turn: rights are frozen at spawn time by
         // `--permission-mode` plus the `--deny` rules (see permissionModeForGrok and
-        // GROK_DENY_RULES), and the mission fence keeps the project modes inside the
+        // grokDenyRules), and the mission fence keeps the project modes inside the
         // project. No Allow/Deny card, no classifier — exactly codex's situation.
         permission: { model: 'sandbox', supportedModes: GROK_SUPPORTED_MODES },
         // Two shapes, and only one of them is structured. An API error travels as

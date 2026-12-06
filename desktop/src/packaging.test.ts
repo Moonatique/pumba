@@ -582,6 +582,9 @@ test('the service resume reports its failures, tries again and outlives the sess
   assert.match(resume, /-eq 'Disabled'\) \{ Enable-ScheduledTask/);
   assert.match(resume, /ObjectNotFound/);
   assert.match(resume, /while \(Get-Process -Id \$InstallerPid/, 'no resume while the installer still runs');
+  // The reopened Timon waits on this service: the installer's exit is seen within a quarter second.
+  const poll = resume.split('\n').find((text) => text.includes('while (Get-Process -Id $InstallerPid')) ?? '';
+  assert.match(poll, /\{ Start-Sleep -Milliseconds 250 \}$/);
   // Created by WMI, outside the caller's job, hidden from the start (TIM-0030);
   // the log path travels with it, since its environment is WMI's.
   assert.match(ps1, /Invoke-CimMethod -ClassName Win32_Process -MethodName Create/);

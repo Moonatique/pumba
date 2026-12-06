@@ -645,7 +645,9 @@ for (const platform of ['win32', 'darwin', 'linux']) {
       const logs: string[] = [];
       const cfg = { home: 'home', daemon: { listen: {} }, app: { listen: {} } };
       const context = {
-        app: { isPackaged: true, getAppPath: () => 'app', getVersion: () => '0.2.0', setLoginItemSettings: () => {} },
+        app: { isPackaged: true, getAppPath: () => 'app', getVersion: () => '0.2.0' },
+        // #310: asked once per data directory, not at every start.
+        registerLoginItemOnce: () => { calls.push('login-item'); return 'decided-before'; },
         uiLocale: () => 'en', initShellLocale: async () => {},
         process: { platform, resourcesPath: 'resources', execPath: 'electron', env: {} },
         verifyInstalledRelease: async () => {}, readFileSync: () => '', join,
@@ -690,6 +692,7 @@ for (const platform of ['win32', 'darwin', 'linux']) {
       };
       await runInNewContext(`${compiled}\nmain()`, context);
       assert.equal(calls[0], pending ? 'approve' : 'browser');
+      assert.deepEqual(calls.filter(call => call === 'login-item'), ['login-item'], 'the login entry goes through its once-only helper');
       assert.equal(context.updateApproved, pending);
       if (mode === 'unmanaged') assert.ok(logs.some(line => /update offer: none, .*not started by the Timon app/.test(line)), logs.join('\n'));
       if (mode === 'unmanaged') assert.ok(calls.includes('window'));

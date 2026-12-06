@@ -61,7 +61,7 @@ In `auto`, Copilot's safety review looks at each command, file and web page outs
 
 **Auto** is only offered when the Copilot CLI is recent enough to have assisted approval (1.0.104 or later). With an older CLI, Timon offers the other modes only: update the CLI from its card in Settings › AI models, and **Auto** comes back within a few minutes. An agent already set to `auto` runs as `plan` until then. If your organisation turns assisted approval off, the Copilot CLI only warns about it: an agent in `auto` then keeps the list of `default`, and nothing outside it runs.
 
-A few commands stay forbidden in every mode, `auto` and `bypassPermissions` included: `sudo`, `shutdown`, `reboot`, `mkfs`, recursive deletion of `/` or `~`, and stopping, restarting, installing, uninstalling or updating the Timon service (`systemctl`, `timon service`, `timon update`, `timon app restart`, `timon daemon`).
+A few commands stay forbidden in every mode but `bypassPermissions`, `auto` included: `sudo`, `shutdown`, `reboot`, `mkfs`, recursive deletion of `/` or `~`, and stopping, restarting, installing, uninstalling or updating the Timon service (`systemctl`, `timon service`, `timon update`, `timon app restart`, `timon daemon`).
 
 ## Limitations
 

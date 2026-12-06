@@ -53,11 +53,12 @@ import { MODES_WITH_JUDGE } from './assisted.js';
  *  written (`manifest.js`; why its values are what they are: `profile.js`). */
 const COPILOT = manifestBackend('copilot');
 /**
- * Hard guardrails, applied whatever the mode: a `--deny-tool` wins over every
- * allow rule, `--allow-all-tools` included. They matter most in `auto` and
- * `bypassPermissions`, the modes that allow every tool; in the other modes the
- * allowlist already leaves these commands out. `shell(<stem>:*)` matches
- * the stem followed by a space, a bare `shell(<command>)` that command.
+ * Hard guardrails, applied in every mode but `bypassPermissions`: a `--deny-tool`
+ * wins over every allow rule and over the review. They matter most in `auto`, where
+ * the review could approve them; in the other modes the allowlist already leaves
+ * these commands out. Bypass blocks no command: whoever picks it takes its risk
+ * (decision of 06/12/2026). `shell(<stem>:*)` matches the stem followed by a space,
+ * a bare `shell(<command>)` that command.
  */
 const COPILOT_DENY_RULES = [
     'shell(sudo:*)',
@@ -267,8 +268,8 @@ export function copilotRules(policy, formsServer) {
      *    `WORKSPACE_SHELL_ALLOW` and the agent's own grants. No URL rule: web
      *    fetches and commands naming a URL are refused.
      *
-     * `COPILOT_DENY_RULES` go out in every profile: a `--deny-tool` wins over
-     * `--allow-all-tools` and over the review.
+     * `COPILOT_DENY_RULES` go out in every profile but bypass: a `--deny-tool` wins
+     * over the allowlist and over the review.
      *
      * @param {string | undefined} permissionMode
      * @param {readonly string[]} mcpServers
@@ -298,6 +299,7 @@ export function copilotRules(policy, formsServer) {
         }
         else if (permissionMode === 'bypassPermissions' || permissionMode === 'danger-full-access') {
             args.push('--allow-all-tools', '--allow-all-paths', '--allow-all-urls');
+            return args;
         }
         else {
             workspaceAllowlist();

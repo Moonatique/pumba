@@ -115,6 +115,14 @@ export const KEY_SEQUENCES = {
 
 export const TERMINAL_OPEN_EVENT = 'timon:terminal-open';
 
+/**
+ * Fired once an open request put a terminal on screen. The terminal is an
+ * island of the page's workspace: a modal dialog over that page (Settings)
+ * would hide it and, trapping focus and clicks, keep it from being typed in,
+ * so the dialog steps aside on this event.
+ */
+export const TERMINAL_SHOWN_EVENT = 'timon:terminal-shown';
+
 export type TerminalOpenRequest = {
   /**
    * Whose shells. Absent: the scope of the current view. Given (null = the

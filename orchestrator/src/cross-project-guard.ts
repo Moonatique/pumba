@@ -9,12 +9,17 @@
  * other folders on purpose. The write then goes through, attended or not, and
  * only leaves a line in the mission's thread.
  *
+ * Nor in `auto` (decision of 06/12/2026): the CLI's own judge alone decides,
+ * Timon adds no rule to it, this one included. The write goes through when the
+ * judge lets it, and what the judge sends up is answered by
+ * `permissionModeVerdict`, as any other doubtful call.
+ *
  * Two doors reach it:
  *   - `POST /api/permissions/write-guard`, called by claude's `PreToolUse`
  *     hook (`bin/write-guard-hook.mjs`) before EVERY write tool and shell
  *     command, in every permission mode: the hook asks, the guard decides
  *     from the mission's effective mode (`writeGuardHookVerdict`, which also
- *     holds `auto` to the mission's project);
+ *     holds `acceptEdits` to the mission's project);
  *   - the permission gate of a session driver (ACP, pi), for the calls its
  *     agent chooses to ask about.
  * A backend that asks nothing mid-turn (codex, copilot, grok: `sandbox`) is
@@ -106,20 +111,25 @@ function missionMode(missionId: string): string | null {
   }
 }
 
-function missionRunsInBypass(missionId: string): boolean {
-  return missionMode(missionId) === 'bypassPermissions';
-}
-
 /**
  * What to answer for one tool call. Never throws on a call it cannot read: a
  * call it does not understand is not a write it knows of (`none`).
+ *
+ * In `auto` the guard has no opinion at all (decision of 06/12/2026): the
+ * CLI's own judge is the only one to decide, and Timon adds no rule of its own
+ * to it. What the judge sends up still reaches `permissionModeVerdict`. No
+ * line in the thread either: the bypass notice says "no guard rail", which is
+ * not true of a judged mission, and the trace (`noteToolCalls`) still lists
+ * the mission on the project it wrote into.
  */
 export async function crossProjectWriteGuard(input: WriteGuardInput): Promise<WriteGuardVerdict> {
+  const mission = dbApi.getMission(input.missionId);
+  const mode = mission ? missionMode(input.missionId) : null;
+  if (mode === 'auto') return { decision: 'none' };
   const scope = input.scope === undefined ? missionWriteScope(input.missionId) : input.scope;
   const writes = foreignWritesOf(scope, input.toolName, input.input, input.call);
   if (!writes.length) return { decision: 'none' };
-  const mission = dbApi.getMission(input.missionId);
-  if (mission && missionRunsInBypass(input.missionId)) {
+  if (mode === 'bypassPermissions') {
     journal(input, writes, 'cross_project_write_unguarded');
     return { decision: 'none' };
   }
@@ -274,18 +284,20 @@ function refusedOutsideByPersonMessage(paths: readonly string[]): string {
  * What claude's `PreToolUse` hook is answered (`POST /api/permissions/write-guard`).
  *
  * First the guard on another project's folder (`crossProjectWriteGuard`).
- * Then, in `auto` / `acceptEdits`, a write outside the mission's project
+ * Then, in `acceptEdits`, a write outside the mission's project
  * (`outsideProjectWrites`) is a person's card on a conversation, refused at
- * once on a mission nobody watches. The hook must carry it itself: claude's
- * classifier lets through what it deems safe without asking Timon, and with no
- * fence (Windows, isolation off) nothing else stops `echo ok >> ~/file`
- * (recipe of 05/12/2026). The card offers the remembered approvals, as the
- * `timon_ask` bridge does, so "Always allow" spares the next one.
+ * once on a mission nobody watches. The hook must carry it itself: a shell
+ * command claude runs without asking Timon would otherwise go through, and
+ * with no fence (Windows, isolation off) nothing else stops
+ * `echo ok >> ~/file` (recipe of 05/12/2026). The card offers the remembered
+ * approvals, as the `timon_ask` bridge does, so "Always allow" spares the
+ * next one.
  *
  * The hook runs before claude's own judge and only ever holds a call back: it
  * allows nothing but what a person allowed (the card, or their remembered
- * approval). `bypassPermissions`, `plan`, `default`, a mode it cannot read and
- * a call that stays in the project: no opinion (`none`), claude decides.
+ * approval). `auto` (its judge alone decides, decision of 06/12/2026),
+ * `bypassPermissions`, `plan`, `default`, a mode it cannot read and a call
+ * that stays in the project: no opinion (`none`), claude decides.
  */
 export async function writeGuardHookVerdict(input: WriteGuardInput): Promise<WriteGuardVerdict> {
   const scope = input.scope === undefined ? missionWriteScope(input.missionId) : input.scope;
@@ -294,7 +306,7 @@ export async function writeGuardHookVerdict(input: WriteGuardInput): Promise<Wri
   const mission = dbApi.getMission(input.missionId);
   if (!mission) return { decision: 'none' };
   const mode = missionMode(input.missionId);
-  if (!mode || !UNPROMPTED_MODES.has(mode)) return { decision: 'none' };
+  if (mode !== 'acceptEdits') return { decision: 'none' };
   const outside = outsideProjectWrites(scope, input.toolName, input.input);
   if (!outside.length) return { decision: 'none' };
   if (isAutonomousMission(mission)) {
