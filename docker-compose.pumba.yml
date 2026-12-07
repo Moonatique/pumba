@@ -1,7 +1,7 @@
 # Initial deployment on the VPS that already has the packaged runtime image.
 services:
   pumba:
-    image: ${PUMBA_IMAGE:-pumba:0.1.14-codex0.174.0}
+    image: ${PUMBA_IMAGE:-pumba:0.1.14-codex0.174.0-full}
     pull_policy: never
     restart: unless-stopped
     stop_grace_period: 30s
