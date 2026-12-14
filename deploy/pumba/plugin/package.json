@@ -1,0 +1,23 @@
+{
+  "name": "@moonatique/pumba-updates",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": { "./client": "./lib/client.js" },
+  "files": ["lib"],
+  "timon": {
+    "id": "pumba-updates",
+    "apiVersion": 1,
+    "kind": "page",
+    "label": "Pumba Updates",
+    "description": "Deployment status and release review for Pumba.",
+    "route": "/pumba-updates",
+    "permissions": ["storage"],
+    "client": {
+      "slots": ["page", "nav.item"],
+      "external": ["react"],
+      "mode": "esm"
+    }
+  }
+}
