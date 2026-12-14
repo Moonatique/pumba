@@ -33,6 +33,13 @@ agent's project. The TO DO column follows the project and the search; the Done c
 loads only the matching tasks. The
 browser remembers your filters; **Reset filters** shows the whole board again.
 
+The **Task queue** widget in the cockpit and side rails lists only `PENDING`
+and `IN_PROGRESS` Kanban tasks, never standalone conversations. Its project
+filter follows the same rule as the board; in a chat, it follows the chat's
+project. Counts include every matching task, even when the widget limits the
+cards shown. A running task opens its linked mission in the runner's chat;
+a task without a linked mission opens the runner's chat.
+
 ### Read a card
 
 Each card opens with the agent that runs the task: its avatar, its name and the
@@ -113,7 +120,9 @@ weigh up to 15 MB, and a task holds up to 20 files (100 MB in total).
 - **The agent reads them.** When the task starts, its agent is told where each
   file is on this machine and opens it with its own tools, images included.
   The automatic reviews and repair iterations of the same work receive the
-  original task's files too.
+  original task's files too. Under [mission isolation](mission-isolation.md),
+  the mission that runs the task reads these files, read-only, and no other
+  task's.
 - **They live as long as the task.** Deleting the task deletes its files.
 - **Who can use them.** Attaching or removing a file needs the right to change
   Kanban tasks; seeing them needs the right to read the Kanban. Nobody sees the
@@ -135,6 +144,8 @@ Agents see the list of a task's files with `kanban_get` (`timon task get`).
 ### Which agent and model run a task
 
 A task runs on the agent it is assigned to when that agent exists in the task's project and is not an orchestrator (the main agent, `<project>.main`, the agent that created the task) nor the holder of another role. Otherwise Timon sends it to the project agent that holds the role for its type (`code` to the coder, `review` to the reviewer, and so on), or creates `<project>.<role>` when nobody holds it.
+
+An agent Timon creates this way works in the project's registered folder, whatever the task type and whichever agent the task names: a lead that belongs to no project can hand a task to a project by naming itself, and the project's code tasks still get a worktree, a review and a merge. When the project has no registered folder and the named agent does not belong to it, Timon cannot create the role agent: the task is blocked with that reason, and `kanban_add` warns about it when you create the task. Register the project's folder, or assign one of its agents, then retry the task.
 
 When you specify a project with a registered folder for a `code` or `merge` task, choose an agent whose working directory is in that project's repository. For a `code` task in a project without Git, choose an agent in the project's folder. Timon rejects a mismatched assignment even when the project has a pinned role. A queued task whose worktree belongs to another repository is blocked before it starts.
 
@@ -393,6 +404,10 @@ Timon refuses a commit that your local copy of the repository has and that is no
 When the agent of a running task asks for a permission or asks you a question, its card says **Waiting for a permission (Bash) for 3 min**, or **Waiting for an answer**, followed by the time left before the request is refused automatically (an unattended task does not wait forever). Hover the line to see whether other requests wait behind it. The task's detail shows the same line under its status. Both change as soon as a request is raised, answered or refused. The card names the tool only: the command itself, and the Allow and Deny buttons, are in the task's mission, which the card's open-mission button reaches.
 
 `timon task get TASK_ID` and `timon status MISSION_ID` report the same wait: a `pending_permission` field in their JSON (`kind`, `tool_name`, `since`, `expires_at`, `remaining_ms`, `count`), and one readable line on stderr, so a script reading stdout is not disturbed. Agents read the same field with `kanban_get` and `mission_status`. On a running task the field is `null` when nothing waits, and also when your account can read the task but not its mission: the right to read every task does not include the right to read every mission.
+
+`timon task list` prints the same line on stderr for each running task that waits.
+
+The delay before an autonomous mission's Allow / Deny card is refused comes from **Delay before auto-deny** in Settings. A project can have its own: `timon project card-timeout my-app --minutes 20` (`0` never refuses, `--reset` goes back to the global setting; the same is `PUT /api/projects/:slug/card-timeout` with `{ "card_timeout_ms": … }`, which needs `projects:manage`). The project's delay applies to the tasks of that project; a form (`question`, `kanban_plan`) keeps its own longer delay, but never expires before a card of the project. The ceiling stays 80 % of **Blocked turn before reap**, whatever the project sets. A delay per role is not available yet.
 
 ## A task waiting to start
 

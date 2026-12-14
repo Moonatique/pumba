@@ -369,6 +369,8 @@ contexts are distinct; import these contracts as types in plugin code.
 - [PluginSkillSummary](type-aliases/PluginSkillSummary.md)
 - [PluginSqlDatabase](type-aliases/PluginSqlDatabase.md)
 - [PluginSqlStatement](type-aliases/PluginSqlStatement.md)
+- [PluginStandaloneDecl](type-aliases/PluginStandaloneDecl.md)
+- [PluginStandalonePermission](type-aliases/PluginStandalonePermission.md)
 - [PluginStopReport](type-aliases/PluginStopReport.md)
 - [PluginStopScope](type-aliases/PluginStopScope.md)
 - [PluginStorage](type-aliases/PluginStorage.md)

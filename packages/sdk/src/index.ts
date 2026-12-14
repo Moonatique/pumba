@@ -15,6 +15,8 @@ export {
   type PluginSecretDecl,
   type PluginHttpDecl,
   type PluginHttpHostDecl,
+  type PluginStandaloneDecl,
+  type PluginStandalonePermission,
 } from './contract/manifest.js';
 export type { PluginPermission } from './contract/permissions.js';
 /** A route error the webview translates: `res.status(404).json(apiError('not_found', 'not found'))` (client API 15). */

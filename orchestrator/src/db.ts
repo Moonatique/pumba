@@ -1,5 +1,6 @@
 import { migrateTodoOutcomeColumns } from './todo-outcome-migration.js';
 import { backfillWakeParentsOnce } from './wake-parent-backfill.js';
+import { repairSelfParentedMissions } from './mission-lineage-repair.js';
 import { landingRankSql, TODO_LANDING_RANK, type TodoIntegrationRow, type TodoLandingState } from './todo-landing.js';
 import { permissionsFromSource } from './users/permission-source.js';
 import { emitAccountChange } from './users/account-changes.js';
@@ -14,6 +15,7 @@ import {
 import { isDeveloperAccount } from './users/agent-permissions.js';
 import { EGRESS_PROXY_TOKEN_SCOPE, intersectMissionTokenPermissions, REMOTE_MCP_USER_TOKEN_SCOPE } from './users/permissions.js';
 import { dedupeModelFavorites, parseStoredModelFavorites, type ModelFavorite } from './users/model-favorites.js';
+import { parseStoredSeriesPlanDefault, type SeriesPlanDefault } from './users/series-plan-default.js';
 import { parseStoredPlanPresets, stampPlanPresets, type PlanPreset, type PlanPresetInput } from './users/plan-presets.js';
 import { addDismissedNotice, parseStoredDismissedNotices } from './users/dismissed-notices.js';
 import {
@@ -1312,6 +1314,12 @@ if (!cols.includes('parent_agent')) db.exec(`ALTER TABLE missions ADD COLUMN par
 if (!cols.includes('task_id')) db.exec(`ALTER TABLE missions ADD COLUMN task_id TEXT`);
 if (!cols.includes('routine_id')) db.exec(`ALTER TABLE missions ADD COLUMN routine_id TEXT`);
 db.exec(`CREATE INDEX IF NOT EXISTS idx_missions_parent ON missions(parent_mission_id)`);
+// Missions once written as their own parent are made roots again: see
+// `mission-lineage-repair.ts`.
+{
+  const repaired = repairSelfParentedMissions(db);
+  if (repaired > 0) console.log(`[db] ${repaired} mission(s) named as their own parent: parent cleared`);
+}
 db.exec(`CREATE INDEX IF NOT EXISTS idx_missions_task ON missions(task_id)`);
 // — a mission_complete retry (e.g. zombie sweep at boot) finds the flag set and does
 // not re-spawn. MCP override: when set (JSON array), replaces cfg.mcp_servers instead
@@ -1468,6 +1476,9 @@ CREATE TABLE IF NOT EXISTS user_prefs (
   // The account's model presets for the series planner (`users/plan-presets.ts`):
   // a JSON array of `{id, name, roles, updatedAt}`, the account's like the stars.
   if (!prefCols.includes('plan_presets')) db.exec(`ALTER TABLE user_prefs ADD COLUMN plan_presets TEXT`);
+  // The account's default series plan (`users/series-plan-default.ts`, issue #203):
+  // a JSON object `{mode, primaryPresetId, fallbackPresetId, skipDialog}`; NULL = none.
+  if (!prefCols.includes('series_plan_default')) db.exec(`ALTER TABLE user_prefs ADD COLUMN series_plan_default TEXT`);
   // The notices the account closed for good (`users/dismissed-notices.ts`): a
   // JSON array of `<pluginId>:<noticeId>`, so a card closed on one client stays closed on the others.
   if (!prefCols.includes('dismissed_notices')) db.exec(`ALTER TABLE user_prefs ADD COLUMN dismissed_notices TEXT`);
@@ -1711,6 +1722,15 @@ CREATE INDEX IF NOT EXISTS idx_computer_journal_agent ON computer_journal(agent,
 if (!(db.prepare(`PRAGMA table_info(computer_journal)`).all() as { name: string }[]).some((c) => c.name === 'origin')) {
   db.exec(`ALTER TABLE computer_journal ADD COLUMN origin TEXT`);
 }
+// The file name of the capture a `screenshot` command left in the conversation's folder (the card's thumbnail); NULL for every other row.
+if (!(db.prepare(`PRAGMA table_info(computer_journal)`).all() as { name: string }[]).some((c) => c.name === 'thumb')) {
+  db.exec(`ALTER TABLE computer_journal ADD COLUMN thumb TEXT`);
+}
+// The tool call a row belongs to (`<mcp instance>.<sequence>`, sent by the computer MCP): the card ties its lines to its calls with it. NULL for older rows.
+if (!(db.prepare(`PRAGMA table_info(computer_journal)`).all() as { name: string }[]).some((c) => c.name === 'call_key')) {
+  db.exec(`ALTER TABLE computer_journal ADD COLUMN call_key TEXT`);
+}
+db.exec(`CREATE INDEX IF NOT EXISTS idx_computer_journal_mission ON computer_journal(mission_id, id)`);
 
 // secu-9 — who acted when it was not a person: 'daemon' (daemon-token, i.e.
 // the CLI or the dispatcher), 'api-token' (a spawned agent), NULL (a browser
@@ -1825,6 +1845,10 @@ if (!projectCols.includes('integration')) db.exec(`ALTER TABLE projects ADD COLU
 // `extra_dirs` = the folders outside their working directories every mission of
 // the project may read, or read and write (`project-extra-dirs.ts`): JSON, NULL = none.
 if (!projectCols.includes('extra_dirs')) db.exec(`ALTER TABLE projects ADD COLUMN extra_dirs TEXT`);
+// `card_timeout_ms` = this project's delay before an autonomous mission's
+// Allow / Deny card is auto-denied (`project-card-timeout.ts`); NULL = the
+// global setting, 0 = never auto-deny.
+if (!projectCols.includes('card_timeout_ms')) db.exec(`ALTER TABLE projects ADD COLUMN card_timeout_ms INTEGER`);
 
 // the UI shows them as "unknown author"
 // rather than wrongly attributing them. Web Push:
@@ -3928,6 +3952,19 @@ const hasPermissionRequestStmt = db.prepare(
     WHERE mission_id = ? AND type = 'permission_request' AND json_extract(payload, '$.id') = ?
     LIMIT 1`,
 );
+const permissionRequestStmt = db.prepare(
+  `SELECT payload, timestamp FROM events
+    WHERE mission_id = ? AND type = 'permission_request' AND json_extract(payload, '$.id') = ?
+    LIMIT 1`,
+);
+// What settles a card for good: the click that reached the agent, or the late
+// answer of a card that had expired (`permission_late_answered`).
+const permissionSettledStmt = db.prepare(
+  `SELECT 1 FROM events
+    WHERE mission_id = ? AND type IN ('permission_resolved', 'permission_late_answered')
+      AND json_extract(payload, '$.id') = ?
+    LIMIT 1`,
+);
 const resolvedPermissionsStmt = db.prepare(
   `SELECT payload FROM events
     WHERE mission_id = ? AND type = 'permission_resolved'
@@ -4113,6 +4150,13 @@ const eventsAfterStmt = db.prepare(
   `SELECT id, mission_id, type, timestamp, payload FROM events WHERE id > ? AND rewound_by IS NULL ORDER BY id LIMIT ?`,
 );
 const maxEventIdStmt = db.prepare(`SELECT COALESCE(MAX(id), 0) AS id FROM events`);
+/** True once the catch-up has reached the head. `insertEvent` is the only
+ *  writer of `events` and indexes each row itself, so nothing written after
+ *  that point needs the catch-up. Rewinding `event_cursor` for a full rebuild
+ *  means deleting this key too. */
+function missionSearchLive(): boolean {
+  return ((getSearchStateStmt.get('live') as { v: number } | undefined)?.v ?? 0) === 1;
+}
 const unindexedMissionsStmt = db.prepare(
   `SELECT id, mission, started_at FROM missions m
     WHERE NOT EXISTS (SELECT 1 FROM mission_search s WHERE s.mission_id = m.id AND s.event_id IS NULL)`,
@@ -4820,6 +4864,7 @@ export type ProjectRow = {
   created_by: string | null; // `plugin:<id>` for a project a plugin registered
   integration: string | null; // JSON of `project-integration.ts`; NULL = local merge
   extra_dirs: string | null; // JSON of `project-extra-dirs.ts`; NULL = none
+  card_timeout_ms: number | null; // `project-card-timeout.ts`; NULL = the global delay
   created_at: number;
   updated_at: number;
 };
@@ -5710,6 +5755,10 @@ export interface ComputerJournalInput {
   duration_ms: number;
   /** The fleet machine (its name here) the command was relayed from; absent for a local agent. */
   origin?: string | null;
+  /** File name of the capture saved for this command (computer-thumbs.ts). */
+  thumb?: string | null;
+  /** The tool call that ran this command, as the computer MCP numbered it; absent when unknown. */
+  call_key?: string | null;
 }
 export interface ComputerJournalRow {
   id: number;
@@ -5721,6 +5770,8 @@ export interface ComputerJournalRow {
   args: Record<string, unknown>;
   result: string;
   duration_ms: number;
+  thumb: string | null;
+  call_key: string | null;
 }
 
 export const dbApi = {
@@ -7250,6 +7301,27 @@ export const dbApi = {
     }
     return null;
   },
+  /**
+   * The request of a card nobody settled: persisted `permission_request` with no
+   * `permission_resolved` and no `permission_late_answered` after it. The caller
+   * decides whether the card is still live (in memory) or expired. Null when the
+   * mission never raised it or the card was settled.
+   */
+  findUnsettledPermission(
+    missionId: string,
+    id: string,
+  ): { tool_name: string; input: unknown; tool_use_id: string; created_at: number } | null {
+    const row = permissionRequestStmt.get(missionId, id) as { payload: string; timestamp: number } | undefined;
+    if (!row || permissionSettledStmt.get(missionId, id) !== undefined) return null;
+    try {
+      const p = JSON.parse(row.payload) as { tool_name?: unknown; input?: unknown; tool_use_id?: unknown };
+      if (typeof p.tool_name !== 'string') return null;
+      return {
+        tool_name: p.tool_name, input: p.input,
+        tool_use_id: typeof p.tool_use_id === 'string' ? p.tool_use_id : '', created_at: row.timestamp,
+      };
+    } catch { return null; }
+  },
   /** Whether `anchor` is the id of a permission card this mission once raised (its persisted `permission_request`). */
   hasPermissionRequest(missionId: string, anchor: string): boolean {
     return hasPermissionRequestStmt.get(missionId, anchor) !== undefined;
@@ -7431,6 +7503,12 @@ export const dbApi = {
     }
     const cursor = ((getSearchStateStmt.get('event_cursor') as { v: number } | undefined)?.v) ?? 0;
     const maxEventId = (maxEventIdStmt.get() as { id: number }).id;
+    if (missionSearchLive()) {
+      // Every event past the cursor went through `insertEvent`, which indexed
+      // it: rescanning them would only redo that work.
+      if (maxEventId > cursor) setSearchStateStmt.run('event_cursor', maxEventId);
+      return { scanned: 0, indexed: 0, cursor: Math.max(cursor, maxEventId), maxEventId, done: true };
+    }
     const rows = eventsAfterStmt.all(cursor, Math.max(1, Math.min(5000, batch))) as {
       id: number; mission_id: string; type: string; timestamp: number; payload: string;
     }[];
@@ -7445,15 +7523,21 @@ export const dbApi = {
         indexed += dbApi.indexMissionEvent(e.mission_id, e.id, e.type, payload, e.timestamp);
       }
       setSearchStateStmt.run('event_cursor', last);
+      // The head as it stood when this batch started: the events written
+      // since were indexed by `insertEvent`, so the catch-up is over for good.
+      // Comparing against the live head instead never ends on a busy daemon.
+      if (rows.length === 0 || last >= maxEventId) setSearchStateStmt.run('live', 1);
     });
     run();
     return { scanned: rows.length, indexed, cursor: last, maxEventId, done: rows.length === 0 || last >= maxEventId };
   },
   /** Catch-up progress, to display it rather than let people believe the index is
-   *  complete when it is at 12 %. */
+   *  complete when it is at 12 %. Once the catch-up has reached the head, the
+   *  cursor follows it: `insertEvent` indexes every new event as it is written. */
   missionSearchProgress(): { cursor: number; maxEventId: number; fragments: number; done: boolean } {
-    const cursor = ((getSearchStateStmt.get('event_cursor') as { v: number } | undefined)?.v) ?? 0;
+    const stored = ((getSearchStateStmt.get('event_cursor') as { v: number } | undefined)?.v) ?? 0;
     const maxEventId = (maxEventIdStmt.get() as { id: number }).id;
+    const cursor = missionSearchLive() ? Math.max(stored, maxEventId) : stored;
     const fragments = (db.prepare(`SELECT COUNT(*) AS c FROM mission_search`).get() as { c: number }).c;
     return { cursor, maxEventId, fragments, done: cursor >= maxEventId };
   },
@@ -8048,6 +8132,13 @@ export const dbApi = {
       routineId?: string | null;
     },
   ): void {
+    // A mission is never its own parent. The self-loop breaks every ancestry
+    // walk (the delegation guard refuses it as a cycle for each descendant),
+    // so it is dropped here, whichever spawn path computed it.
+    if (lineage.parentMissionId === id) {
+      console.warn(`[db] mission ${id} named as its own parent: parent dropped`);
+      lineage = { ...lineage, parentMissionId: null };
+    }
     setMissionLineageStmt.run(
       lineage.parentMissionId ?? null,
       lineage.parentAgent ?? null,
@@ -9260,13 +9351,18 @@ export const dbApi = {
     return db.prepare(`UPDATE projects SET extra_dirs = ?, updated_at = ? WHERE slug = ?`)
       .run(json, Date.now(), slug).changes > 0;
   },
+  /** The one door for `card_timeout_ms`: `upsertProject` never writes it. False = no such project. */
+  setProjectCardTimeout(slug: string, ms: number | null): boolean {
+    return db.prepare(`UPDATE projects SET card_timeout_ms = ?, updated_at = ? WHERE slug = ?`)
+      .run(ms, Date.now(), slug).changes > 0;
+  },
   listProjectRows(): ProjectRow[] {
     return db.prepare(`SELECT * FROM projects ORDER BY slug`).all() as ProjectRow[];
   },
   /** Partial upsert: only defined fields are written (merge with the existing). */
   upsertProject(
     slug: string,
-    fields: Partial<Omit<ProjectRow, 'slug' | 'created_at' | 'updated_at' | 'created_by' | 'integration' | 'extra_dirs'>> = {},
+    fields: Partial<Omit<ProjectRow, 'slug' | 'created_at' | 'updated_at' | 'created_by' | 'integration' | 'extra_dirs' | 'card_timeout_ms'>> = {},
   ): void {
     const now = Date.now();
     const cur = this.getProjectRow(slug);
@@ -10469,6 +10565,26 @@ export const dbApi = {
     return next;
   },
 
+  /** The account's default series plan; null with no account, no row, nothing set or a malformed value. */
+  userSeriesPlanDefaultGet(userId: string | null | undefined): SeriesPlanDefault | null {
+    if (!userId) return null;
+    const row = db.prepare(`SELECT series_plan_default FROM user_prefs WHERE user_id=?`).get(userId) as { series_plan_default: string | null } | undefined;
+    return parseStoredSeriesPlanDefault(row?.series_plan_default);
+  },
+  /** Replaces the default (already validated by the route); null forgets it. The chrome columns keep their defaults when the row is new. */
+  userSeriesPlanDefaultSet(userId: string, value: SeriesPlanDefault | null): SeriesPlanDefault | null {
+    if (!userId) throw new Error('user_prefs.user_id must not be empty');
+    const now = Date.now();
+    db.prepare(
+      `INSERT INTO user_prefs (user_id, theme, layout, scheme, updated_at, series_plan_default)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         series_plan_default=excluded.series_plan_default,
+         updated_at=excluded.updated_at`,
+    ).run(userId, DEFAULT_USER_PREFS.theme, DEFAULT_USER_PREFS.layout, DEFAULT_USER_PREFS.scheme, now, value ? JSON.stringify(value) : null);
+    return value;
+  },
+
   // ── plugin_kv : third-party plugin storage ──────────────────────────────
   // Every method takes `pluginId` as FIRST argument and carries it in its
   // WHERE. None of them lets you read or write without naming it: isolation
@@ -10791,19 +10907,30 @@ export const dbApi = {
   /** Append one computer-use command to the journal, then drop what exceeds the last `keep` rows. */
   recordComputerJournal(entry: ComputerJournalInput, keep = COMPUTER_JOURNAL_KEEP): void {
     db.prepare(
-      `INSERT INTO computer_journal (at, agent, mission_id, command, args, result, duration_ms, origin)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO computer_journal (at, agent, mission_id, command, args, result, duration_ms, origin, thumb, call_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(entry.at ?? Date.now(), entry.agent, entry.mission_id ?? null, entry.command,
-      JSON.stringify(entry.args), entry.result, Math.max(0, Math.round(entry.duration_ms)), entry.origin ?? null);
+      JSON.stringify(entry.args), entry.result, Math.max(0, Math.round(entry.duration_ms)), entry.origin ?? null, entry.thumb ?? null, entry.call_key ?? null);
     db.prepare(`DELETE FROM computer_journal WHERE id <= (SELECT MAX(id) FROM computer_journal) - ?`).run(keep);
   },
 
   /** The journal of one agent, most recent first. */
   listComputerJournal(agent: string, limit = 50): ComputerJournalRow[] {
     const rows = db.prepare(
-      `SELECT id, at, agent, origin, mission_id, command, args, result, duration_ms
+      `SELECT id, at, agent, origin, mission_id, command, args, result, duration_ms, thumb, call_key
          FROM computer_journal WHERE agent=? ORDER BY id DESC LIMIT ?`,
     ).all(agent, Math.max(1, Math.min(Math.trunc(limit) || 50, 500))) as Array<Omit<ComputerJournalRow, 'args'> & { args: string }>;
+    return rows.map((row) => ({ ...row, args: JSON.parse(row.args) as Record<string, unknown> }));
+  },
+
+  /** The journal of one conversation, oldest first: what its card in the thread lists. */
+  listComputerJournalOfMission(missionId: string, limit = 500): ComputerJournalRow[] {
+    const rows = db.prepare(
+      `SELECT * FROM (
+         SELECT id, at, agent, origin, mission_id, command, args, result, duration_ms, thumb, call_key
+           FROM computer_journal WHERE mission_id=? ORDER BY id DESC LIMIT ?
+       ) ORDER BY id`,
+    ).all(missionId, Math.max(1, Math.min(Math.trunc(limit) || 500, 1000))) as Array<Omit<ComputerJournalRow, 'args'> & { args: string }>;
     return rows.map((row) => ({ ...row, args: JSON.parse(row.args) as Record<string, unknown> }));
   },
 

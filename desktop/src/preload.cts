@@ -65,6 +65,15 @@ contextBridge.exposeInMainWorld('timonDesktop', {
     get: (): Promise<{ icon: string } | null> => ipcRenderer.invoke('timon:dock-icon-get'),
     set: (icon: string): Promise<{ icon: string }> => ipcRenderer.invoke('timon:dock-icon-set', { icon }),
   },
+  // "Install as app" (local pages only): an app is named by its id; its name and logo are read
+  // by the shell with this page's session, never taken from the page.
+  standaloneApps: {
+    state: (id: string): Promise<unknown> => ipcRenderer.invoke('timon:standalone-apps-state', { id }),
+    install: (id: string, options?: { desktopShortcut?: boolean }): Promise<unknown> =>
+      ipcRenderer.invoke('timon:standalone-apps-install', options?.desktopShortcut === undefined ? { id } : { id, desktopShortcut: options.desktopShortcut }),
+    uninstall: (id: string): Promise<unknown> => ipcRenderer.invoke('timon:standalone-apps-uninstall', { id }),
+    open: (id: string): Promise<unknown> => ipcRenderer.invoke('timon:standalone-apps-open', { id }),
+  },
   // The window's frame (no system title bar): its state, and the three gestures of the buttons the top bar draws.
   windowFrame: {
     get: (): Promise<unknown> => ipcRenderer.invoke('timon:window-frame-get'),

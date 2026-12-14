@@ -31,6 +31,7 @@ import { toast } from 'sonner';
 import { AlertTriangle, Blocks, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
 import { Picto } from '@/components/picto';
 import { PluginKindBadge } from '@/components/plugin-kind-badge';
+import { PluginSettingsFold } from '@/components/plugin-settings-fold';
 import { ProviderInstallConsent } from '@/components/provider-install-consent';
 import { PluginInstallChildren } from '@/components/plugin-install-children';
 import { PluginVaultConsent } from '@/components/plugin-vault-consent';
@@ -248,10 +249,11 @@ export function PluginInstallDialog({
               {declares.length > 0 && <Row label={t('pluginsPage.declares')} values={declares} />}
               {preview.contains.length > 0 && <Row label={t('pluginsPage.contains')} values={preview.contains} />}
               {preview.modifies.length > 0 && <Row label={t('pluginsPage.modifies')} values={preview.modifies} />}
-              {preview.settings.length > 0 && <Row label={t('pluginsPage.settings')} values={preview.settings} />}
               {preview.webhooks.length > 0 && <Row label={t('pluginsPage.install.webhooks')} values={preview.webhooks} />}
               <Row label={t('pluginsPage.install.source')} values={[t(`pluginsPage.install.origin.${preview.origin}`)]} />
             </dl>
+
+            <PluginSettingsFold labels={preview.settings} />
 
             {pureTeam && preview.signature.state === 'unsigned' && (
               <p className="m-0 text-[12px] leading-relaxed text-muted-foreground">{t('pluginsPage.team.unsignedNote')}</p>

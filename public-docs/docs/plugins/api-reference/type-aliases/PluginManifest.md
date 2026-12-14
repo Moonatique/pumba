@@ -215,6 +215,14 @@ API 15 — routes reachable without a session, under the plugin prefix. Requires
 
 ***
 
+### standalone?
+
+> `optional` **standalone?**: [`PluginStandaloneDecl`](PluginStandaloneDecl.md)
+
+API 30 — `kind: page` only: the page installed as an app of the system.
+
+***
+
 ### team?
 
 > `optional` **team?**: `object`

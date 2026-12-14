@@ -221,7 +221,7 @@ export function discoverPlugins(root: string = PLUGINS_DIR, builtins: readonly R
     const declared = json.main ? join(dir, json.main) : join(dir, 'index.js');
     const hostless = !hasHostHalf(dir, json, res.manifest);
     const hostProblem = dictationHostProblem(res.manifest, !hostless) ?? dictationModelsProblem(dir, res.manifest)
-      ?? teamDocumentProblem(dir, res.manifest);
+      ?? teamDocumentProblem(dir, res.manifest) ?? standaloneIconProblem(dir, res.manifest);
     if (hostProblem) {
       out.push({ pkg, dir, version, refusal: { code: 'manifest', message: `plugin \`${res.manifest.id}\`: ${hostProblem}` }, builtin });
       continue;
@@ -282,6 +282,31 @@ export function dictationModelsProblem(dir: string, manifest: Pick<PluginManifes
     if (real.startsWith(root + sep) && statSync(real).isFile()) return null;
   } catch { /* missing: same answer */ }
   return `\`dictation.models\` (\`${declared}\`) is not a file of the package.`;
+}
+
+/** Bound on the `standalone.icon` file: the desktop draws every size of the app's icon from it. */
+export const STANDALONE_ICON_MAX_BYTES = 1024 * 1024;
+
+/**
+ * The `standalone.icon` of a page must be a file of the package once links are
+ * resolved, and a bounded one: the form of the path keeps out `..` and absolute
+ * paths, only the disk tells a link that leads out. Shared by admission, the
+ * install preview and the pre-ship check.
+ */
+export function standaloneIconProblem(dir: string, manifest: Pick<PluginManifest, 'standalone'>): string | null {
+  const declared = manifest.standalone?.icon;
+  if (!declared) return null;
+  try {
+    const root = realpathSync(dir);
+    const real = realpathSync(resolve(dir, declared));
+    const st = statSync(real);
+    if (real.startsWith(root + sep) && st.isFile()) {
+      return st.size > STANDALONE_ICON_MAX_BYTES
+        ? `\`standalone.icon\` (\`${declared}\`) is larger than ${STANDALONE_ICON_MAX_BYTES / 1024 / 1024} MiB.`
+        : null;
+    }
+  } catch { /* missing: same answer */ }
+  return `\`standalone.icon\` (\`${declared}\`) is not a file of the package.`;
 }
 
 /** A team document is a manifest of the agent import: text, capped as the import caps one. */

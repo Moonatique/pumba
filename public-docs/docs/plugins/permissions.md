@@ -5,6 +5,8 @@ sidebar_position: 14
 
 Declare permissions in `timon.permissions`. Request only the capabilities your extension uses. Missing capabilities fail rather than returning fabricated data.
 
+What the window of a page installed as an app may do on the person's desktop (notifications, a badge, a tray icon) is declared apart, in `standalone.permissions`: see [Page](page.md#permissions-of-the-window).
+
 | Permission | Surface |
 | --- | --- |
 | `missions:spawn` | Start missions as the caller; the operator's `pluginPolicy.spawn` approval and quota apply (see the operator policy below) |

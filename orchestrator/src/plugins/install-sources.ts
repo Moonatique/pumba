@@ -48,7 +48,10 @@ import { resolveBuiltins } from './builtin.js';
 import { resolveCoverFile } from './covers.js';
 import { checkProviderBinaries, ExecGrantError, grantProviderBinaries, providerBinaryRequests, removeAllowEntries, type ProviderBinaryRequest } from './exec-grants.js';
 import { addPlugin, PluginEngineError, type AddResult, type InstallOptions } from './install.js';
-import { dictationModelsProblem, discoverPlugins, hasHostHalf, installedPackages, isPureTeamPack, readTeamDocument, teamDocumentProblem } from './loader.js';
+import {
+  dictationModelsProblem, discoverPlugins, hasHostHalf, installedPackages, isPureTeamPack, readTeamDocument, standaloneIconProblem,
+  teamDocumentProblem,
+} from './loader.js';
 import type { TeamDocument } from './team-document.js';
 import { currentNodeRuntime, nodeEngineProblem } from './node-engine.js';
 import { dictationEgressLines, readManifest, type PluginDictationEngineDecl, type PluginManifest } from './manifest.js';
@@ -601,7 +604,8 @@ export class PluginInstallSources {
       const json = packageJsonOf(dir);
       const res = json ? readManifest(json) : null;
       // A `models` pack a link takes out of the package: the loader refuses it like a bad manifest.
-      if (!res?.ok || dictationModelsProblem(dir, res.manifest) || teamDocumentProblem(dir, res.manifest)) continue;
+      if (!res?.ok || dictationModelsProblem(dir, res.manifest) || teamDocumentProblem(dir, res.manifest)
+        || standaloneIconProblem(dir, res.manifest)) continue;
       // Last one wins, as in `expandBundle`.
       provided.set(res.manifest.id, { pkg: name, dir, json, version: typeof json?.version === 'string' ? json.version : '0.0.0', manifest: res.manifest });
     }
@@ -938,7 +942,7 @@ export class PluginInstallSources {
     const res = readManifest(json);
     // A `models` pack a link takes out of the package is refused like a bad manifest:
     // the form of the path was checked, not where it leads.
-    const modelsProblem = res.ok ? dictationModelsProblem(dir, res.manifest) : null;
+    const modelsProblem = res.ok ? dictationModelsProblem(dir, res.manifest) ?? standaloneIconProblem(dir, res.manifest) : null;
     // The team document too: admission reads it, pack rules included, before anything lands.
     const team = res.ok && !modelsProblem ? readTeamDocument(dir, res.manifest) : null;
     const packageProblem = modelsProblem ?? team?.problem ?? null;

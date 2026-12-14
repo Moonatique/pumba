@@ -27,6 +27,9 @@ import { PLUGIN_HOOK_NAME_RE, RESERVED_PLUGIN_ID } from './webhook-path.js';
 import { SECRET_NAME_RE } from '../secrets/resolve.js';
 import { reservedRouteSegment } from './reserved-routes.js';
 import { parseIntegrationId } from './integration-primitives.js';
+import {
+  STANDALONE_MIN_SIZE, STANDALONE_PERMISSIONS, STANDALONE_ROUTE_RE, standaloneAppNameProblem,
+} from '../standalone-apps/format.js';
 
 /**
  * Version of the `PluginContext` contract (§10.4) this daemon implements.
@@ -191,8 +194,42 @@ import { parseIntegrationId } from './integration-primitives.js';
  * problems a line reports for the project's health, its main action and the
  * Projects view's "To do" band. A manifest naming the slot must declare 24:
  * a host 23 has neither the slot nor the hook (docs/SDK-COMPAT.md §148).
+ *
+ * 27 — a model's context window in what a provider discovers. An entry of
+ * `ModelsStrategy.discover` / `Dialect.discoverModels` may carry
+ * `contextWindow` (tokens): a positive integer reaches the catalogue for a
+ * model the profile gives no window, below the profile's own figure and the
+ * one the user typed. Additive and not gated: an older Timon drops the field,
+ * so a provider that needs the gauge filled declares 27. 25 and 26 are taken
+ * by two waves not on `main` yet (docs/SDK-COMPAT.md §156, §157, §158).
+ *
+ * 28 — a plugin's profile on the official Responses provider. A profile
+ * registered with `ctx.backends.registerProfile` on a provider the release
+ * ships that serves the OpenAI Responses API (`codex`), with no command of its
+ * own, a `providerConfig` whose `wireApi` is `'responses'` and an `env`
+ * function that returns only the variable `providerConfig.envKey` names,
+ * launches as that provider's own profile: the provider keeps the launch line,
+ * the program and its identity check; the plugin only supplies the token, at
+ * every launch. Everything else stays third party (no mission token, no vault,
+ * no sign-in folder, `host:exec` unchanged). A profile that would run a program
+ * no plugin may run (`claude`, `codex`) and does not qualify is refused at
+ * registration from 28 on, and kept inactive with its reason before
+ * (docs/SDK-COMPAT.md §160).
+ *
+ * 30 — the `standalone` block of a `page` plugin: its page installed as an app
+ * of the system, with a window of its own, a name and an icon (Dock, taskbar,
+ * launcher). The block is strict, unlike the manifest around it: it names what
+ * the desktop writes on the system, so a misspelt key is refused rather than
+ * ignored. A manifest carrying it must declare 30. 29 is taken by the
+ * marketplace wave, not on `main` yet (docs/SDK-COMPAT.md §164).
  */
-export const PLUGIN_API_VERSION = 24;
+export const PLUGIN_API_VERSION = 30;
+
+/** First contract that knows the `standalone` block of a `page` plugin. */
+export const STANDALONE_API_VERSION = 30;
+
+/** First contract whose `registerProfile` refuses, rather than keeps inactive, a profile that could never launch. */
+export const PROFILE_LAUNCH_DIAGNOSTIC_API_VERSION = 28;
 
 /** First contract that knows `ctx.fetchPublicImage` and the `http:public-images` permission. */
 export const PUBLIC_IMAGES_API_VERSION = 20;
@@ -673,6 +710,38 @@ const TeamSchema = z.object({
     ),
 });
 
+/**
+ * The `standalone` block of a `page` plugin (API 30): its page installed as an
+ * app of the system. `z.strictObject`, unlike the manifest: every key ends up
+ * written on the system by the desktop (a launcher's name, its icon, what its
+ * window may do), so an unknown one is a mistake to name, not a future field
+ * to ignore. Formats in `standalone-apps/format.ts`, contract in docs/PLUGINS.md.
+ */
+const PluginStandaloneSchema = z.strictObject({
+  enabled: z.boolean().default(true),
+  route: z.string()
+    .regex(STANDALONE_ROUTE_RE, 'invalid `standalone.route` (expected a path relative to the plugin\'s `route`: `\'\'` for the page itself, or lowercase segments such as `inbox` — no leading `/`, host, scheme, query, `..`, space or control character)')
+    .default(''),
+  defaultName: z.string().superRefine((name, ctx) => {
+    const why = standaloneAppNameProblem(name);
+    if (why) ctx.addIssue({ code: 'custom', message: `invalid \`standalone.defaultName\`: ${why}` });
+  }),
+  icon: z.string().regex(
+    /^(?!\/)(?!.*\.\.)[\w./-]+\.(svg|png)$/,
+    'invalid `standalone.icon` (expected an SVG or PNG of the package, e.g. `app-icon.svg`)',
+  ),
+  minSize: z.strictObject({
+    width: z.number().int().min(STANDALONE_MIN_SIZE.width.min).max(STANDALONE_MIN_SIZE.width.max),
+    height: z.number().int().min(STANDALONE_MIN_SIZE.height.min).max(STANDALONE_MIN_SIZE.height.max),
+  }).optional(),
+  permissions: z.array(z.enum(STANDALONE_PERMISSIONS, {
+    error: `unknown \`standalone.permissions\` entry (expected one of: ${STANDALONE_PERMISSIONS.join(', ')})`,
+  })).max(STANDALONE_PERMISSIONS.length)
+    .refine((list) => new Set(list).size === list.length, 'duplicate `standalone.permissions` entry')
+    .default([]),
+});
+export type PluginStandaloneDecl = z.infer<typeof PluginStandaloneSchema>;
+
 const PluginSettingSchema = z.object({
   key: z.string().min(1),
   type: z.enum(['string', 'number', 'boolean', 'secret']),
@@ -957,6 +1026,8 @@ export const PluginManifestSchema = z.object({
   mascot: PluginMascotSchema.optional(),
   /** Read for `kind: team` only (API 21); see `TeamSchema`. */
   team: TeamSchema.optional(),
+  /** Read for `kind: page` only (API 30); see `PluginStandaloneSchema`. */
+  standalone: PluginStandaloneSchema.optional(),
   /**
    * The vault entries and the hosts the plugin will ask for, by name, so the
    * install sheet can show them (TODO #599). Optional and not defaulted: a
@@ -1086,6 +1157,12 @@ function kindMismatch(manifest: PluginManifest): string | null {
     if (reserved) return `\`route: ${manifest.route}\` is under \`${reserved}\`, a route of the product — a page takes a path of its own, such as one named after the plugin.`;
   } else if (manifest.route) {
     return '`route` is only read for `kind: page`.';
+  }
+
+  // A standalone app is a page in a window of its own: without a page there is nothing to open.
+  if (manifest.standalone) {
+    if (!kinds.includes('page')) return '`standalone` is read only for `kind: page` — the app opens the plugin\'s page in a window of its own.';
+    if (manifest.apiVersion < STANDALONE_API_VERSION) return `\`standalone\` needs \`apiVersion: ${STANDALONE_API_VERSION}\` or later.`;
   }
 
   for (const kind of kinds) {
