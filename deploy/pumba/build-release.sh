@@ -30,7 +30,8 @@ docker build --file "$script_dir/Dockerfile.upgrade" \
 docker run --rm --network none --entrypoint /bin/sh "$image" -ec '
   test "$TIMON_DESKTOP_VERSION" = 0.1.16
   test -x /opt/timon/cli/timon
-  test -x /opt/timon/entrypoint.sh
+  test -r /opt/timon/entrypoint.sh
+  /bin/sh -n /opt/timon/entrypoint.sh
   test -x /usr/local/bin/codex-code-mode-host
   /usr/local/bin/codex --version
 '
