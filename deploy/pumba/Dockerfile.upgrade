@@ -1,0 +1,8 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+ARG TIMON_VERSION
+USER 0:0
+RUN rm -rf /opt/timon/cli /opt/timon/resources/app /opt/timon/resources/node /opt/timon/resources/orchestrator
+ADD runtime.tar /opt/timon/
+ENV TIMON_DESKTOP_VERSION=${TIMON_VERSION}
+USER 10001:10001
