@@ -45,11 +45,13 @@ cleanup() {
   exit "$result"
 }
 trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 exec 9>/run/lock/pumba-release.lock
 flock -n 9
 
 await_version() {
-  local target=$1 status health
+  local target=$1 status= health
   for _ in {1..60}; do
     if status=$(docker exec "$target" /opt/timon/cli/timon update status 2>/dev/null); then
       break

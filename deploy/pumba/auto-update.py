@@ -129,7 +129,10 @@ def main(check_only):
         state['installed'] = status['installed']
         selected = artifact_for(status)
         if not selected:
-            return publish('up_to_date' if status['state'] == 'up_to_date' else 'waiting_for_stable')
+            if status['state'] == 'failed':
+                return publish('failed')
+            valid_channel = status.get('channel') == 'stable' and not status.get('releasesOverride')
+            return publish('up_to_date' if status['state'] == 'up_to_date' and valid_channel else 'waiting_for_stable')
         version, digest, size, url = selected
         state.update(candidate=version, digest=digest)
         releases = get_json(API + UPSTREAM + '/releases?per_page=100')
@@ -144,15 +147,18 @@ def main(check_only):
             return publish('waiting')
         if check_only:
             return publish('available')
-        if FAILED_RELEASE.is_file() and FAILED_RELEASE.read_text().strip() == digest:
-            return publish('failed')
+        if FAILED_RELEASE.is_file():
+            last_attempt = json.loads(FAILED_RELEASE.read_text())
+            if last_attempt['digest'] == digest:
+                return publish(last_attempt['phase'])
         publish('deploying')
         # Keep a failed or interrupted deployment from restarting production again.
-        FAILED_RELEASE.write_text(digest + '\n')
+        FAILED_RELEASE.write_text(json.dumps({'digest': digest, 'phase': 'failed'}))
         apply_result = subprocess.run(
             [str(HERE / 'apply-release.sh'), status['installed'], version, digest, str(size), url],
         )
         if apply_result.returncode == 42:
+            FAILED_RELEASE.write_text(json.dumps({'digest': digest, 'phase': 'manual_migration'}))
             return publish('manual_migration')
         apply_result.check_returncode()
         FAILED_RELEASE.unlink()
